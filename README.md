@@ -51,6 +51,14 @@ _3. RAWG_
     - Text Scrollers
     - etc.
 
+## Soon To Be Added:
+- [ ] More Media (Books, TV, Movies, etc.)
+- [ ] Proper backend so music images can properly appear
+
+## Quick Note:
+- Music media (images specifically), don't appear because of restrictions from Spotify and Last.fm API
+      - All other features work as intended
+
 # React + Vite
 
 ## GitHub Pages
