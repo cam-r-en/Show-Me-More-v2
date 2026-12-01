@@ -22,10 +22,11 @@
 /* Backdrop */
 .modal-overlay {
   position: fixed;
-  top: 0;
-  left: 0;
-  width: 100vw;
+  inset: 0;
+  width: 100%;
   height: 100vh;
+  height: 100dvh;
+  padding: 16px;
   background: rgba(0, 0, 0, 0.75);
   display: flex;
   align-items: center;
@@ -41,10 +42,11 @@
   background: #101014;
   color: #ffffff;
   border-radius: 12px;
-  padding: 24px;
+  padding: clamp(16px, 4vw, 24px);
   max-width: 420px;
-  width: 90%;
-  max-height: 85vh; /* Prevents the modal from exceeding 85% of the screen height */
+  width: min(100%, 420px);
+  max-height: 85vh;
+  max-height: 85dvh;
   overflow-y: auto;  /* Adds a clean scrollbar when content exceeds max-height */
   position: relative;
   display: flex;
@@ -78,8 +80,10 @@
   margin-bottom: 12px;
 }
 .modal-title {
+  max-width: 100%;
   margin: 8px 0;
   font-size: 1.3rem;
+  overflow-wrap: anywhere;
 }
 
 /* Keep metadata readable and left-aligned beneath the centered title. */
@@ -91,7 +95,7 @@
   width: 100%;
 }
 
-/* Lay out artist tracks and albums in responsive groups inside the modal. */
+/* Lay out artist, game-series, and console-exclusive lists responsively inside the modal. */
 .modal-featured-content {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
@@ -145,6 +149,19 @@
   text-decoration: underline;
 }
 
+.featured-game-title {
+  display: block;
+  margin-top: 5px;
+  color: #ffffff;
+  font-size: 0.72rem;
+  font-weight: 700;
+  text-decoration: none;
+  overflow-wrap: anywhere;
+}
+.featured-game-title:hover {
+  text-decoration: underline;
+}
+
 /* Put the external provider link and the app's internal action side by side when space allows. */
 .modal-actions {
   display: flex;
@@ -180,4 +197,21 @@
 }
 .modal-external-btn:hover {
   background-color: #1fbd55;
+}
+
+@media (max-width: 360px) {
+  .modal-overlay {
+    padding: 10px;
+  }
+
+  .modal-featured-content {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .modal-overlay,
+  .modal-content {
+    animation: none;
+  }
 }

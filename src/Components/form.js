@@ -1,3 +1,4 @@
+// `suggestionType` opts a text field into provider-backed autocomplete in Form.jsx.
 const FORM_OPTIONS = [
   {
     //MUSIC CATEGORY
@@ -48,6 +49,7 @@ const FORM_OPTIONS = [
                   id: "similarTo",
                   label: "What're we looking for?",
                   type: "text",
+                  suggestionType: "album",
                 },
               ],
               "Something New": [
@@ -93,6 +95,7 @@ const FORM_OPTIONS = [
                   id: "similarTo",
                   label: "Who're we looking for?",
                   type: "text",
+                  suggestionType: "artist",
                 },
               ],
               "Something New": [
@@ -119,6 +122,7 @@ const FORM_OPTIONS = [
     ],
   },
   {
+    //GAME CATEGORY
     value: "Games",
     label: "Games",
     subOptions: [
@@ -160,7 +164,7 @@ const FORM_OPTIONS = [
           },
           {
             id: "preferrableDevelopers",
-            label: "Any specific developers?",
+            label: "Any specific developers or publishers?",
             type: "checkbox",
             options: [
               "Activision",
@@ -211,6 +215,7 @@ const FORM_OPTIONS = [
                   id: "similarTo",
                   label: "What're we looking for?",
                   type: "text",
+                  suggestionType: "game",
                 },
               ],
               "Something New": [
@@ -249,7 +254,7 @@ const FORM_OPTIONS = [
                 },
                 {
                   id: "preferrableDevelopers",
-                  label: "Any specific developers?",
+                  label: "Any specific developers or publishers?",
                   type: "checkbox",
                   options: [
                     "Activision",
@@ -284,6 +289,38 @@ const FORM_OPTIONS = [
                 },
               ],
             },
+          },
+        ],
+      },
+      {
+        //G-PLATFORMS SUBCATEGORY
+        value: "consoles",
+        label: "Consoles",
+        fields: [
+          {
+            id: "consoleTitles",
+            label: "What console(s) do you play on?",
+            type: "checkbox",
+            options: [
+              "Playstation",
+              "Xbox",
+              "Nintendo",
+              "PC",
+              "Mobile",
+            ],
+          },
+          {
+            id: "ageRating",
+            label: "What age range do you want to stay in?",
+            type: "checkbox",
+            options: [
+              "E (Everyone)",
+              "E10+ (Everyone 10+)",
+              "T (Teen)",
+              "M (Mature)",
+              "Ao (Adults Only)",
+              "Any",
+            ],
           },
         ],
       },

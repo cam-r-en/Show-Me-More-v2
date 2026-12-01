@@ -2,6 +2,7 @@ import React, { useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { fetchHomeContent, customImages } from "../Components/homeAPI.js";
 import FullCard from "../Components/fullCard/fullCard.jsx";
+import { FALLBACK_GAME_IMAGE } from "../Components/itemResults/gameResults.js";
 import "./Home.css";
 
 /**
@@ -12,15 +13,17 @@ const getItemImage = (item, customImages = {}) => {
   if (!item) return "default-image.jpg";
   return (
     customImages[item.name] ||
+    item.imageUrl ||
     item.icons?.[0]?.url ||
     item.images?.[0]?.url ||
     item.background_image ||
     item.image_background ||
     item.image ||
-    "default-image.jpg"
+    (item.type === "game" ? FALLBACK_GAME_IMAGE : "default-image.jpg")
   );
 };
 
+// Translate a clicked home card into the same search state used by the form.
 const getHomeSearchState = (item, mainCategory, subcategory) => {
   const name = item?.name || item?.title;
   if (!name) return null;
@@ -61,6 +64,30 @@ const getHomeSearchState = (item, mainCategory, subcategory) => {
   }
 
   if (mainCategory === "games") {
+    if (subcategory === "popular") {
+      // Popular game cards become a Similar Title search for that selected RAWG game.
+      return {
+        category: "Games",
+        subcategory: "titles",
+        subfield: "Similar Title",
+        query: [name],
+        genres: [],
+        platforms: [],
+      };
+    }
+
+    if (subcategory === "consoles") {
+      // Console cards launch the dedicated exclusive-games search for that family.
+      return {
+        category: "Games",
+        subcategory: "consoles",
+        subfield: "",
+        query: [],
+        genres: [],
+        platforms: [name],
+      };
+    }
+
     const searchState = {
       category: "Games",
       subcategory: "genre",
@@ -72,16 +99,10 @@ const getHomeSearchState = (item, mainCategory, subcategory) => {
 
     if (subcategory === "genres") {
       searchState.genres = [item.slug || name];
-    } else if (subcategory === "consoles") {
-      searchState.platforms = item.id ? [String(item.id)] : [];
     } else {
       searchState.genres = (item.genres || [])
         .map((genre) => genre.slug)
         .filter(Boolean);
-      searchState.platforms = (item.platforms || [])
-        .map((platform) => platform.platform?.id)
-        .filter(Boolean)
-        .map(String);
 
       if (searchState.genres.length === 0 && searchState.platforms.length === 0) {
         searchState.query = [name];
@@ -94,6 +115,7 @@ const getHomeSearchState = (item, mainCategory, subcategory) => {
   return null;
 };
 
+// Link home cards to their provider page when a direct URL is not already available.
 const getHomeItemUrl = (item, mainCategory, subcategory) => {
   if (!item) return null;
   if (item.externalUrl || item.url) return item.externalUrl || item.url;

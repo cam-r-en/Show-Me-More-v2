@@ -1,6 +1,7 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import FORM_OPTIONS from "../Components/form.js";
+import { fetchSearchSuggestions } from "../Components/itemResults/apiFetcher.js";
 import "./Form.css";
 
 export default function Form() {
@@ -10,6 +11,13 @@ export default function Form() {
   const [subfield, setSubField] = useState("");
   const [query, setQuery] = useState([]); // List of custom text input items
   const [textInput, setTextInput] = useState("");
+  const [suggestionState, setSuggestionState] = useState({
+    query: "",
+    items: [],
+    loading: false,
+    searched: false,
+    error: "",
+  });
   // Track checkbox selections grouped by field ID (e.g., { genreTitles: [...], length: [...] })
   const [selectedCheckboxes, setSelectedCheckboxes] = useState({});
   const [error, setError] = useState("");
@@ -29,6 +37,58 @@ export default function Form() {
     (field) => field.subfields && field.subfields[subfield],
   );
   const selectedSubFieldData = subfieldSource?.subfields[subfield];
+  const suggestionType = selectedSubFieldData?.find(
+    (field) => field.type === "text",
+  )?.suggestionType;
+  const currentSuggestionState =
+    suggestionState.query === textInput.trim() ? suggestionState : null;
+
+  useEffect(() => {
+    // Debounce provider lookups while typing and ignore responses for stale queries.
+    const searchTerm = textInput.trim();
+    if (!suggestionType || searchTerm.length < 2) return undefined;
+
+    let active = true;
+    const timeoutId = setTimeout(async () => {
+      if (active) {
+        setSuggestionState({
+          query: searchTerm,
+          items: [],
+          loading: true,
+          searched: false,
+          error: "",
+        });
+      }
+
+      try {
+        const results = await fetchSearchSuggestions(suggestionType, searchTerm);
+        if (active) {
+          setSuggestionState({
+            query: searchTerm,
+            items: results,
+            loading: false,
+            searched: true,
+            error: "",
+          });
+        }
+      } catch (suggestionError) {
+        if (active) {
+          setSuggestionState({
+            query: searchTerm,
+            items: [],
+            loading: false,
+            searched: true,
+            error: suggestionError.message,
+          });
+        }
+      }
+    }, 300);
+
+    return () => {
+      active = false;
+      clearTimeout(timeoutId);
+    };
+  }, [suggestionType, textInput]);
 
   // Updates local text input state and clears any active error messages
   const handleInputChange = (event) => {
@@ -41,7 +101,12 @@ export default function Form() {
     if (event) event.preventDefault();
     if (textInput.trim() === "") return;
 
-    setQuery([...query, textInput]);
+    setQuery((current) => [...current, textInput.trim()]);
+    setTextInput("");
+  };
+  const handleSelectSuggestion = (suggestion) => {
+    // Keep the full provider object so submitting a result preserves its ID and artist/platform details.
+    setQuery((current) => [...current, suggestion]);
     setTextInput("");
   };
   // Removes a custom text item from the query array by its index
@@ -132,6 +197,13 @@ export default function Form() {
         query,
         none: selectedCheckboxes.genreTitles || [], // Genre tags passed for filtering/API calls
         lengths: selectedCheckboxes.length || [],   // Album length constraints passed for filtering
+        // Pass the game form fields under the names the RAWG results fetcher expects.
+        genres: selectedCheckboxes.favoriteGenres || [],
+        platforms: (selectedCheckboxes.preferrableConsole?.length
+          ? selectedCheckboxes.preferrableConsole
+          : selectedCheckboxes.consoleTitles || []),
+        developers: selectedCheckboxes.preferrableDevelopers || [],
+        ageRatings: selectedCheckboxes.ageRating || [],
       },
     });
   };
@@ -274,19 +346,98 @@ export default function Form() {
 
                 {subfieldItem.type === "text" && (
                   <div className="textInputField">
-                    <input
-                      type="text"
-                      id={subfieldItem.id}
-                      name={subfieldItem.id}
-                      value={textInput}
-                      onChange={handleInputChange}
-                      placeholder={subfieldItem.label}
-                      onKeyDown={(e) => {
-                        if (e.key === "Enter") {
-                          handleAddItem(e);
+                    <div className="suggestionInputContainer">
+                      {/* Keep autocomplete suggestions tied to the active query and provider. */}
+                      <input
+                        type="text"
+                        id={subfieldItem.id}
+                        name={subfieldItem.id}
+                        value={textInput}
+                        onChange={handleInputChange}
+                        placeholder={subfieldItem.label}
+                        autoComplete="off"
+                        aria-autocomplete={suggestionType ? "list" : undefined}
+                        aria-expanded={
+                          suggestionType &&
+                          textInput.trim().length >= 2 &&
+                          (currentSuggestionState?.loading ||
+                            currentSuggestionState?.items.length > 0 ||
+                            currentSuggestionState?.searched)
                         }
-                      }}
-                    />
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter") {
+                            handleAddItem(e);
+                          }
+                        }}
+                      />
+                      {suggestionType &&
+                        textInput.trim().length >= 2 &&
+                        currentSuggestionState && (
+                        <div className="suggestionList" role="listbox">
+                          {currentSuggestionState.loading && (
+                            <p className="suggestionMessage" role="status">
+                              Searching...
+                            </p>
+                          )}
+                          {!currentSuggestionState.loading &&
+                            currentSuggestionState.error && (
+                            <p className="suggestionMessage" role="alert">
+                              {currentSuggestionState.error}
+                            </p>
+                          )}
+                          {!currentSuggestionState.loading &&
+                            !currentSuggestionState.error &&
+                            currentSuggestionState.items.map((suggestion) => {
+                              // Games show release/platform context; music shows its artist or category.
+                              const description =
+                                suggestion.type === "game"
+                                  ? [
+                                      suggestion.released,
+                                      suggestion.platforms,
+                                    ]
+                                      .filter(Boolean)
+                                      .join(" · ")
+                                  : suggestion.subtitle;
+                              return (
+                                <button
+                                  key={`${suggestion.type}-${suggestion.id}`}
+                                  type="button"
+                                  className="suggestionOption"
+                                  role="option"
+                                  onMouseDown={(event) => event.preventDefault()}
+                                  onClick={() =>
+                                    handleSelectSuggestion(suggestion)
+                                  }
+                                >
+                                  {suggestion.imageUrl ? (
+                                    <img
+                                      src={suggestion.imageUrl}
+                                      alt=""
+                                    />
+                                  ) : (
+                                    <span
+                                      className="suggestionImagePlaceholder"
+                                      aria-hidden="true"
+                                    />
+                                  )}
+                                  <span className="suggestionText">
+                                    <strong>{suggestion.title}</strong>
+                                    {description && <small>{description}</small>}
+                                  </span>
+                                </button>
+                              );
+                            })}
+                          {!currentSuggestionState.loading &&
+                            !currentSuggestionState.error &&
+                            currentSuggestionState.searched &&
+                            currentSuggestionState.items.length === 0 && (
+                              <p className="suggestionMessage">
+                                No matching items found.
+                              </p>
+                            )}
+                        </div>
+                      )}
+                    </div>
                     <button className="add-button" type="button" onClick={handleAddItem}>
                       ✓
                     </button>
@@ -308,7 +459,12 @@ export default function Form() {
           <ul>
             {query.map((item, index) => (
               <li key={index} className="submittedItem">
-                <span>{item}</span>
+                <span>
+                  {typeof item === "string" ? item : item.title || item.name}
+                  {typeof item === "object" &&
+                    (item.artist || item.subtitle) &&
+                    ` — ${item.artist || item.subtitle}`}
+                </span>
                 <button
                   type="button"
                   className="removeItemButton"

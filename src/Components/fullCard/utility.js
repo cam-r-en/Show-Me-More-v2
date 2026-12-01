@@ -1,3 +1,5 @@
+import { FALLBACK_GAME_IMAGE } from "../itemResults/gameResults.js";
+
 // Last.fm's default image is a generic placeholder, so treat it as missing art.
 export const getLastFmCover = (images) => {
   if (!Array.isArray(images)) return "";
@@ -15,7 +17,7 @@ export const getLastFmCover = (images) => {
 export const normalizeMusicName = (name) =>
   name.toLowerCase().replace(/[^a-z0-9]/g, "");
 
-// Support image fields used by the different APIs, in a preferred fallback order.
+// Support image fields used by the different APIs; games use the shared local fallback.
 export const getItemImage = (item, customImages = {}) => {
   if (!item) return "default-image.jpg";
   return (
@@ -28,7 +30,7 @@ export const getItemImage = (item, customImages = {}) => {
     item.images?.[0]?.url ||
     item.background_image ||
     item.image_background ||
-    "default-image.jpg"
+    (item.type === "game" ? FALLBACK_GAME_IMAGE : "default-image.jpg")
   );
 };
 
@@ -99,6 +101,11 @@ export const getItemDetails = (item) => {
     addDetail("Genres", genreList);
   } else if (!isGenreItem && item.genre) {
     addDetail("Genres", item.genre);
+  }
+
+  // Game detail cards expose their available RAWG platforms as one readable field.
+  if (item.type === "game" && item.platforms) {
+    addDetail("Platforms", item.platforms);
   }
 
   if (item.releaseDate || item.year || item.released) {

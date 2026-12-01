@@ -2,13 +2,16 @@ import React, { useEffect, useState } from "react";
 import { useLocation, Link, useNavigate } from "react-router-dom";
 import {
   fetchResultsByCategory,
-  getAccessToken,
   fetchMoreGenreResults,
+  fetchMoreGameResults,
 } from "../Components/itemResults/apiFetcher.js";
 import FullCard from "../Components/fullCard/fullCard.jsx";
+import { FALLBACK_GAME_IMAGE } from "../Components/itemResults/gameResults.js";
 import "./Results.css";
 
 const PAGE_SIZE = 30; // Number of items fetched per "Load More" click
+const getResultImage = (item) =>
+  item.imageUrl || (item.type === "game" ? FALLBACK_GAME_IMAGE : "");
 
 export default function Results() {
   const location = useLocation();
@@ -23,6 +26,9 @@ export default function Results() {
   // Current offsets and exhausted status for each group
   const [groupOffsets, setGroupOffsets] = useState({});
   const [exhaustedGroups, setExhaustedGroups] = useState({});
+  const [initialItemCounts, setInitialItemCounts] = useState({});
+  // Track collapse state per result group so console families can be expanded independently.
+  const [collapsedGroups, setCollapsedGroups] = useState({});
 
   useEffect(() => {
     const searchData = location.state || {};
@@ -33,13 +39,23 @@ export default function Results() {
         const data = await fetchResultsByCategory(searchData);
         setResults(data || []);
 
-        // Initialize offsets based on how many items were initially returned per group 
-        // (since your initial fetch pulls 2 pages / 20 items, we start the offset there)
+        // Keep the music offset, while game groups track their RAWG page directly.
         const initialOffsets = {};
+        const initialExhausted = {};
+        const initialCounts = {};
         (data || []).forEach((group, index) => {
-          initialOffsets[index] = group.items?.length || 100;
+          initialOffsets[index] = searchData.category === "Games"
+            ? group.items?.length || 100
+            : PAGE_SIZE;
+          initialCounts[index] = group.items?.length || 0;
+          // RAWG reports whether another page exists; music keeps its existing offset logic.
+          initialExhausted[index] =
+            searchData.category === "Games" && !group.hasMore;
         });
         setGroupOffsets(initialOffsets);
+        setExhaustedGroups(initialExhausted);
+        setInitialItemCounts(initialCounts);
+        setCollapsedGroups({});
 
       } catch (err) {
         setError(err.message);
@@ -65,16 +81,44 @@ export default function Results() {
     setLoadingMore((prev) => ({ ...prev, [groupIndex]: true }));
 
     try {
-      const token = await getAccessToken();
-      const moreItems = await fetchMoreGenreResults(
+      if (location.state?.category === "Games") {
+        // Game groups carry their own RAWG request and page number for pagination.
+        const moreResults = await fetchMoreGameResults(results[groupIndex]);
+        const currentGroup = results[groupIndex];
+        // Avoid duplicate cards if RAWG includes an item already shown on an earlier page.
+        const existingIds = new Set(currentGroup.items.map((item) => item.id));
+        const uniqueItems = moreResults.items.filter(
+          (item) => !existingIds.has(item.id),
+        );
+        setResults((prevResults) => {
+          const nextResults = [...prevResults];
+          nextResults[groupIndex] = {
+            ...currentGroup,
+            items: [...currentGroup.items, ...uniqueItems],
+            page: moreResults.page,
+            hasMore: moreResults.hasMore,
+            request: moreResults.request || currentGroup.request,
+          };
+          return nextResults;
+        });
+        setCollapsedGroups((prev) => ({ ...prev, [groupIndex]: false }));
+        if (!moreResults.hasMore) {
+          setExhaustedGroups((prev) => ({ ...prev, [groupIndex]: true }));
+        }
+        return;
+      }
+
+      const currentGroup = results[groupIndex];
+      // Pass the displayed artists so this page can filter collaborations against earlier pages.
+      const moreResults = await fetchMoreGenreResults(
         groupName,
-        token,
         "artist",
         currentOffset,
         PAGE_SIZE,
+        currentGroup.items,
       );
 
-      if (moreItems.length === 0) {
+      if (moreResults.rawCount === 0) {
         setExhaustedGroups((prev) => ({ ...prev, [groupIndex]: true }));
       } else {
         setResults((prevResults) => {
@@ -83,15 +127,9 @@ export default function Results() {
 
           // Create a Set of existing item IDs to prevent duplicates
           const existingIds = new Set(currentGroupItems.map((item) => item.id));
-          const uniqueNewItems = moreItems.filter(
+          const uniqueNewItems = moreResults.items.filter(
             (item) => !existingIds.has(item.id),
           );
-
-          // If no unique items are left, mark as exhausted
-          if (uniqueNewItems.length === 0) {
-            setExhaustedGroups((prev) => ({ ...prev, [groupIndex]: true }));
-            return prevResults;
-          }
 
           newResults[groupIndex].items = [
             ...currentGroupItems,
@@ -99,8 +137,9 @@ export default function Results() {
           ];
           return newResults;
         });
+        setCollapsedGroups((prev) => ({ ...prev, [groupIndex]: false }));
 
-        // Increment offset by the new PAGE_SIZE batch count
+        // Advance by the raw page size, even if every result on this page was filtered out.
         setGroupOffsets((prev) => ({
           ...prev,
           [groupIndex]: currentOffset + PAGE_SIZE,
@@ -143,21 +182,65 @@ export default function Results() {
           const groupKey = group.subgenreName || groupIndex;
           const isExhausted = exhaustedGroups[groupIndex];
           const isLoadingMore = loadingMore[groupIndex];
+          const initialItemCount =
+            initialItemCounts[groupIndex] ?? group.items.length;
+          const isCollapsed = collapsedGroups[groupIndex] || false;
+          const visibleItems = isCollapsed
+            ? group.items.slice(0, initialItemCount)
+            : group.items;
 
           return (
             <div key={groupKey} className="subgenre-group">
               <h3 className="r-sub">{group.subgenreName.toUpperCase()}</h3>
 
+              {group.sourceItem && (
+                /* Show the exact searched card separately from the recommendations below it. */
+                <div className="sourceItemSection">
+                  <p className="sourceItemLabel">Searched item</p>
+                  <div className="r-card-grid sourceItemGrid">
+                    <div
+                      className="r-card sourceItemCard"
+                      onClick={() => setSelectedItem(group.sourceItem)}
+                      style={{ cursor: "pointer" }}
+                    >
+                      {getResultImage(group.sourceItem) && (
+                        <img
+                          src={getResultImage(group.sourceItem)}
+                          alt={group.sourceItem.title}
+                        />
+                      )}
+                      <div className="r-card-content">
+                        <h4>{group.sourceItem.title}</h4>
+                        {(group.sourceItem.artist ||
+                          group.sourceItem.subtitle) && (
+                          <p className="sourceItemSubtitle">
+                            {group.sourceItem.artist ||
+                              group.sourceItem.subtitle}
+                          </p>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                  <div className="resultsDivider" role="separator">
+                    <span>Similar results</span>
+                  </div>
+                </div>
+              )}
+
+              {group.items.length === 0 && (
+                <p className="no-results">No similar results found.</p>
+              )}
+
               <div className="r-card-grid">
-                {group.items.map((item, itemIndex) => (
+                {visibleItems.map((item, itemIndex) => (
                   <div
                     key={item.id || itemIndex}
                     className="r-card"
                     onClick={() => setSelectedItem(item)}
                     style={{ cursor: "pointer" }}
                   >
-                    {item.imageUrl && (
-                      <img src={item.imageUrl} alt={item.title} />
+                    {getResultImage(item) && (
+                      <img src={getResultImage(item)} alt={item.title} />
                     )}
                     <div className="r-card-content">
                       <h4>{item.title}</h4>
@@ -168,6 +251,20 @@ export default function Results() {
 
               {/* Dynamic Load More / Out of Results Button */}
               <div className="toggle-btn-container">
+                {/* Load More fetches another page; Show Less only hides already-loaded cards. */}
+                {group.items.length > initialItemCount && (
+                  <button
+                    className="toggle-more-btn"
+                    onClick={() =>
+                      setCollapsedGroups((prev) => ({
+                        ...prev,
+                        [groupIndex]: !isCollapsed,
+                      }))
+                    }
+                  >
+                    {isCollapsed ? "Show More Results ↓" : "Show Less ↑"}
+                  </button>
+                )}
                 {isExhausted ? (
                   <p className="exhausted-text">
                     End of the line!
@@ -197,7 +294,9 @@ export default function Results() {
               onClick={() => setSelectedItem(item)}
               style={{ cursor: "pointer" }}
             >
-              {item.imageUrl && <img src={item.imageUrl} alt={item.title} />}
+              {getResultImage(item) && (
+                <img src={getResultImage(item)} alt={item.title} />
+              )}
               <h4>{item.title}</h4>
               {item.subtitle && (
                 <p className="card-subtitle">{item.subtitle}</p>
@@ -223,11 +322,12 @@ export default function Results() {
             location.state?.category === "Games" ||
             selectedItem.type === "game"
           ) {
+            // Reuse the Similar Title flow when asking RAWG for games like this one.
             navigate("/results", {
               state: {
                 category: "Games",
-                subcategory: "genre",
-                subfield: "",
+                subcategory: "titles",
+                subfield: "Similar Title",
                 query: [itemName],
                 genres: [],
                 platforms: [],

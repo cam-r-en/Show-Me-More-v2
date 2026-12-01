@@ -13,25 +13,25 @@
   -moz-osx-font-smoothing: grayscale;
 }
 
+/* Keep padding and borders inside declared widths to prevent small-screen overflow. */
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
 html,
 body {
   margin: 0;
   padding: 0;
   scroll-behavior: smooth;
   width: 100%;
-  background-color: black;
   min-height: 100%;
+  background-color: black;
 }
 
-@media (prefers-color-scheme: light) {
-  :root {
-    color: #213547;
-    background-color: #ffffff;
-  }
-  a:hover {
-    color: #747bff;
-  }
-  button {
-    background-color: #f9f9f9;
-  }
+/* Prevent media assets from stretching past their responsive containers. */
+img,
+video {
+  max-width: 100%;
 }

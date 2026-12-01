@@ -1,7 +1,32 @@
-import { fetchLastfmResults, fetchMoreGenreResults, getAccessToken } from "./musicResults.js";
-import { fetchGameResults } from "./gameResults.js";
+import {
+  fetchLastfmResults,
+  fetchMoreGenreResults,
+  fetchMusicSuggestions,
+  getAccessToken,
+} from "./musicResults.js";
+import {
+  fetchGameResults,
+  fetchGameSuggestions,
+  fetchMoreGameResults,
+} from "./gameResults.js";
 
-export { fetchMoreGenreResults, getAccessToken };
+// Results uses the matching provider's pagination function for each category.
+export { fetchMoreGenreResults, fetchMoreGameResults, getAccessToken };
+
+// Match each form field's suggestionType to the provider that knows its data.
+const suggestionProviders = {
+  album: (query) => fetchMusicSuggestions("album", query),
+  artist: (query) => fetchMusicSuggestions("artist", query),
+  game: (query) => fetchGameSuggestions(query),
+};
+
+export async function fetchSearchSuggestions(type, query) {
+  const provider = suggestionProviders[type];
+  if (!provider) {
+    throw new Error(`No suggestion provider configured for: ${type}`);
+  }
+  return provider(query);
+}
 
 export async function fetchResultsByCategory(searchData) {
   switch (searchData.category) {

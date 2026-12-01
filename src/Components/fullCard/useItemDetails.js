@@ -2,6 +2,10 @@ import { useState, useEffect } from "react";
 import { getSpotifyAccessToken } from "../homeAPI.js";
 import { searchSpotifyItem } from "./mediaAPI.js";
 import { formatDuration, getLastFmCover } from "./utility.js";
+import {
+  fetchGameSeriesResults,
+  fetchPopularConsoleExclusives,
+} from "../itemResults/gameResults.js";
 
 const LASTFM_API_KEY = import.meta.env.VITE_LASTFM_API_KEY;
 const RAWG_API_KEY = import.meta.env.VITE_RAWG_API_KEY;
@@ -10,11 +14,23 @@ const RAWG_API_KEY = import.meta.env.VITE_RAWG_API_KEY;
 // display-ready object that the modal can render consistently.
 export function useItemDetails(item) {
   const [extraDetails, setExtraDetails] = useState(null);
+  // Tag fetched data with the selected item so an old request cannot leak into a new modal.
+  const itemIdentity = item
+    ? `${item.type || item.mediaType || ""}:${item.id ?? item.slug ?? item.name ?? item.title}`
+    : null;
 
   useEffect(() => {
     // Prevent an older request from updating state after the item changes or modal closes.
     let isMounted = true;
     if (!item) return;
+    const updateExtraDetails = (details) => {
+      if (!isMounted) return;
+      setExtraDetails((previous) => ({
+        ...(previous?.itemIdentity === itemIdentity ? previous : {}),
+        ...details,
+        itemIdentity,
+      }));
+    };
 
     const itemName = item.name || item.title;
     const rawType = (item.type || item.mediaType || "").toLowerCase();
@@ -35,7 +51,7 @@ export function useItemDetails(item) {
         .then((res) => res.json())
         .then((game) => {
           if (!isMounted || !game?.id) return;
-          setExtraDetails({
+          updateExtraDetails({
             tags: (game.tags || []).map((t) => (typeof t === "string" ? t : t.name)),
             followers: game.added ? `${Number(game.added).toLocaleString()} players` : null,
             bio: game.description_raw ? game.description_raw.replace(/<a\b[^>]*>(.*?)<\/a>/gi, "").trim() : null,
@@ -45,13 +61,27 @@ export function useItemDetails(item) {
           });
         })
         .catch((err) => console.error("Error fetching game info:", err));
+      if (item.id !== undefined && item.id !== null) {
+        // Fetch related entries separately from RAWG's metadata for the selected game.
+        fetchGameSeriesResults(item.id, itemName)
+          .then((seriesGames) => updateExtraDetails({ seriesGames }))
+          .catch((err) => console.error("Error fetching game series:", err));
+      }
+    } else if (resolvedType === "console") {
+      // Use every platform ID in the family (for example, all PlayStation generations).
+      const platformIds = item.platformIds || (item.id ? [item.id] : []);
+      fetchPopularConsoleExclusives(platformIds)
+        .then((exclusiveGames) => updateExtraDetails({ exclusiveGames }))
+        .catch((err) =>
+          console.error("Error fetching console exclusive games:", err),
+        );
     // Last.fm supplies summaries and tags for music genres.
     } else if (["genre", "tag", "category"].includes(resolvedType)) {
       fetch(`https://ws.audioscrobbler.com/2.0/?method=tag.getinfo&tag=${encodeURIComponent(itemName)}&api_key=${LASTFM_API_KEY}&format=json`)
         .then((res) => res.json())
         .then((data) => {
           if (!isMounted || !data.tag) return;
-          setExtraDetails({
+          updateExtraDetails({
             tags: [data.tag.name || itemName],
             bio: data.tag.wiki?.summary ? data.tag.wiki.summary.replace(/<a\b[^>]*>(.*?)<\/a>/gi, "").trim() : null,
           });
@@ -68,7 +98,7 @@ export function useItemDetails(item) {
           const rawTracks = Array.isArray(album.tracks?.track) ? album.tracks.track : album.tracks?.track ? [album.tracks.track] : [];
           const totalSeconds = rawTracks.reduce((acc, t) => acc + (Number(t.duration) || 0), 0);
 
-          setExtraDetails({
+          updateExtraDetails({
             tags: (album.tags?.tag || []).map((t) => (typeof t === "string" ? t : t.name)),
             metricsCount: album.playcount ? `${Number(album.playcount).toLocaleString()} scrobbles` : null,
             bio: album.wiki?.summary ? album.wiki.summary.replace(/<a\b[^>]*>(.*?)<\/a>/gi, "").trim() : null,
@@ -112,7 +142,7 @@ export function useItemDetails(item) {
             })
           ).then((albums) => albums.filter(Boolean));
 
-          setExtraDetails({
+          updateExtraDetails({
             tags: (artist.tags?.tag || artist.toptags?.tag || []).map((t) => (typeof t === "string" ? t : t.name)),
             followers: artist.stats?.listeners ? `${Number(artist.stats.listeners).toLocaleString()} listeners` : null,
             bio: artist.bio?.summary ? artist.bio.summary.replace(/<a\b[^>]*>(.*?)<\/a>/gi, "").trim() : null,
@@ -126,24 +156,29 @@ export function useItemDetails(item) {
     return () => {
       isMounted = false;
     };
-  }, [item]);
+  }, [item, itemIdentity]);
 
   if (!item) return null;
+  const currentExtraDetails =
+    extraDetails?.itemIdentity === itemIdentity ? extraDetails : null;
 
   // Preserve fields already on the item while letting fetched values fill in gaps.
+  // Featured lists default to empty until this item's own requests finish.
   return {
     ...item,
-    genres: extraDetails?.tags?.length > 0 ? extraDetails.tags : item.genres,
-    tags: extraDetails?.tags?.length > 0 ? extraDetails.tags : item.tags,
-    followers: extraDetails?.followers || item.followers,
-    metricsCount: extraDetails?.metricsCount || item.metricsCount,
-    bio: extraDetails?.bio || item.summary || item.description || item.bio,
-    topTracks: extraDetails?.topTracks || [],
-    topAlbums: extraDetails?.topAlbums || [],
-    itemCount: extraDetails?.itemCount || item.itemCount,
-    length: extraDetails?.length || item.length,
-    developers: extraDetails?.developers || item.developers || item.developer,
-    rating: extraDetails?.userRating || item.rating,
-    esrbRating: extraDetails?.esrbRating || item.esrbRating,
+    genres: currentExtraDetails?.tags?.length > 0 ? currentExtraDetails.tags : item.genres,
+    tags: currentExtraDetails?.tags?.length > 0 ? currentExtraDetails.tags : item.tags,
+    followers: currentExtraDetails?.followers || item.followers,
+    metricsCount: currentExtraDetails?.metricsCount || item.metricsCount,
+    bio: currentExtraDetails?.bio || item.summary || item.description || item.bio,
+    topTracks: currentExtraDetails?.topTracks || [],
+    topAlbums: currentExtraDetails?.topAlbums || [],
+    seriesGames: currentExtraDetails?.seriesGames || [],
+    exclusiveGames: currentExtraDetails?.exclusiveGames || [],
+    itemCount: currentExtraDetails?.itemCount || item.itemCount,
+    length: currentExtraDetails?.length || item.length,
+    developers: currentExtraDetails?.developers || item.developers || item.developer,
+    rating: currentExtraDetails?.userRating || item.rating,
+    esrbRating: currentExtraDetails?.esrbRating || item.esrbRating,
   };
 }

@@ -1,3 +1,6 @@
+import { PLATFORM_IDS } from "./itemResults/platformIds.js";
+import { FALLBACK_GAME_IMAGE } from "./itemResults/gameResults.js";
+
 const LASTFM_API_KEY = import.meta.env.VITE_LASTFM_API_KEY;
 const RAWG_API_KEY = import.meta.env.VITE_RAWG_API_KEY;
 const SPOTIFY_CLIENT_ID = import.meta.env.VITE_SPOTIFY_CLIENT_ID;
@@ -48,8 +51,10 @@ export const customImages = {
       "https://media.cnn.com/api/v1/images/stellar/prod/171026154128-super-mario-pic-1.jpg?q=w_1600,h_1600,x_0,y_0,c_fill",
   },
 };
-
-const FALLBACK_ARTIST_IMAGE = publicAssetUrl("imgs/Default [Artists].png");
+// Shared by artist cards and autocomplete when Last.fm and Spotify have no artwork.
+export const FALLBACK_ARTIST_IMAGE = publicAssetUrl(
+  "imgs/Default [Artists].png",
+);
 const FALLBACK_ALBUM_IMAGE = publicAssetUrl("imgs/Default [Albums].png");
 // Helper: Safely retrieve namespaced custom images
 export function getCustomImage(name, mediaType = "music") {
@@ -95,28 +100,6 @@ export async function getSpotifyAccessToken() {
   }
 }
 
-// Fetch Deezer Artist Image
-async function fetchDeezerArtistImage(artistName) {
-  try {
-    const res = await fetch(
-      `https://api.deezer.com/search/artist?q=${encodeURIComponent(artistName)}`,
-    );
-    const data = await res.json();
-    const normalizedName = normalizeArtistName(artistName);
-    const artist = data.data?.find(
-      (candidate) => normalizeArtistName(candidate.name) === normalizedName,
-    );
-    return (
-      artist?.picture_xl ||
-      artist?.picture_big ||
-      artist?.picture_medium ||
-      null
-    );
-  } catch {
-    return null;
-  }
-}
-
 // Fetch Spotify Artist Image
 async function fetchSpotifyArtistImage(artistName, token) {
   if (!token) return null;
@@ -143,9 +126,6 @@ export async function resolveArtistImage(artistName, spotifyToken) {
 
   const custom = getCustomImage(artistName, "music");
   if (custom) return custom;
-
-  const deezerImg = await fetchDeezerArtistImage(artistName);
-  if (deezerImg) return deezerImg;
 
   const spotifyImg = await fetchSpotifyArtistImage(artistName, spotifyToken);
   if (spotifyImg) return spotifyImg;
@@ -199,6 +179,7 @@ function createHomeItem(
   };
 }
 
+// Build the home-page categories from Last.fm and RAWG, applying shared image fallbacks.
 export async function fetchHomeContent() {
   const spotifyToken = await getSpotifyAccessToken();
 
@@ -223,7 +204,7 @@ export async function fetchHomeContent() {
     "Radiohead",
     "Frank Ocean",
     "Tyler, The Creator",
-    "Travis Scott",
+    "Billie Eilish",
     "Michael Jackson",
   ];
   const chosenAlbums = [
@@ -263,14 +244,14 @@ export async function fetchHomeContent() {
     "the-legend-of-zelda-breath-of-the-wild",
     "fortnite",
   ];
-  const chosenConsoleIds = [4, 18, 1, 7];
+  // Fetch one representative RAWG platform per family; PLATFORM_IDS supplies the full family.
+  const chosenConsoleIds = [4, 18, 1, 7, 3];
   const chosenConsoleNames = [
     "Steam",
     "Playstation",
     "Xbox",
     "Nintendo",
-    "iOS",
-    "Android",
+    "Mobile",
   ];
 
   const [genresData, artistsData, albumsData] = await Promise.all([
@@ -359,29 +340,36 @@ export async function fetchHomeContent() {
     ),
   ]);
 
-  const [rawGameGenres, rawGamesData, consolesData] = await Promise.all([
-    Promise.all(
-      chosenGameGenres.map((slug) =>
-        fetch(
-          `https://api.rawg.io/api/genres/${slug}?key=${RAWG_API_KEY}`,
-        ).then((res) => res.json()),
-      ),
-    ),
-    Promise.all(
-      chosenGames.map((slug) =>
-        fetch(`https://api.rawg.io/api/games/${slug}?key=${RAWG_API_KEY}`).then(
-          (res) => res.json(),
+  let rawGameGenres = [];
+  let rawGamesData = [];
+  let consolesData = [];
+  try {
+    [rawGameGenres, rawGamesData, consolesData] = await Promise.all([
+      Promise.all(
+        chosenGameGenres.map((slug) =>
+          fetch(
+            `https://api.rawg.io/api/genres/${slug}?key=${RAWG_API_KEY}`,
+          ).then((res) => res.json()),
         ),
       ),
-    ),
-    Promise.all(
-      chosenConsoleIds.map((id) =>
-        fetch(
-          `https://api.rawg.io/api/platforms/${id}?key=${RAWG_API_KEY}`,
-        ).then((res) => res.json()),
+      Promise.all(
+        chosenGames.map((slug) =>
+          fetch(
+            `https://api.rawg.io/api/games/${slug}?key=${RAWG_API_KEY}`,
+          ).then((res) => res.json()),
+        ),
       ),
-    ),
-  ]);
+      Promise.all(
+        chosenConsoleIds.map((id) =>
+          fetch(
+            `https://api.rawg.io/api/platforms/${id}?key=${RAWG_API_KEY}`,
+          ).then((res) => res.json()),
+        ),
+      ),
+    ]);
+  } catch (error) {
+    console.error("Error fetching home game content:", error);
+  }
 
   // Format Game Genres
   const gameGenreData = rawGameGenres.map((genre) => {
@@ -412,6 +400,7 @@ export async function fetchHomeContent() {
 
     const rawDesc = game.description_raw || game.description || "";
 
+    // RAWG descriptions can append translated copies; keep the English portion for the modal.
     const englishDesc = rawDesc.split(
       /(?:Español|Spanish|Versión en español|Traducción)[:\s*-]+/i,
     )[0];
@@ -425,8 +414,8 @@ export async function fetchHomeContent() {
       type: "game",
       slug: game.slug || game.name.toLowerCase().replace(/[^a-z0-9]+/g, "-"),
       background_image:
-        customImg || game.background_image || FALLBACK_ALBUM_IMAGE,
-      imageUrl: customImg || game.background_image || FALLBACK_ALBUM_IMAGE,
+        customImg || game.background_image || FALLBACK_GAME_IMAGE,
+      imageUrl: customImg || game.background_image || FALLBACK_GAME_IMAGE,
       description: cleanBio,
       about: cleanBio,
       developers: developersList,
@@ -436,13 +425,22 @@ export async function fetchHomeContent() {
   });
 
   // Format Consoles
+  // Mark these as console cards so the modal loads platform descriptions and exclusives.
   const consolesWithNames = consolesData.map((console, idx) => {
     const consoleName = chosenConsoleNames[idx];
+    const family = consoleName === "Steam" ? "pc" : consoleName.toLowerCase();
     const customImg = getCustomImage(consoleName, "globals");
 
     return {
       ...console,
+      type: "console",
       name: consoleName,
+      platformIds: PLATFORM_IDS[family] || [console.id],
+      // Mobile is a family spanning phone platforms, not the representative iOS record.
+      description:
+        consoleName === "Mobile"
+          ? "Games available on iOS, Android, or both."
+          : console.description,
       image_background:
         customImg || console.image_background || FALLBACK_ALBUM_IMAGE,
       imageUrl: customImg || console.image_background || FALLBACK_ALBUM_IMAGE,
