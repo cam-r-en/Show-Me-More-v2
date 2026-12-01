@@ -257,11 +257,11 @@ export default function Home() {
 
       {/* Background Video Intro Section */}
       <div className="video-intro">
-        <video className="bg-video" autoPlay loop muted>
+        <video className="bg-video" autoPlay loop muted playsInline>
           <source src={`${import.meta.env.BASE_URL}imgs/SMM.mov`} type="video/mp4" />
         </video>
         <div className="video-overlay"></div>
-        <video className="introVideo" autoPlay loop muted>
+        <video className="introVideo" autoPlay loop muted playsInline>
           <source src={`${import.meta.env.BASE_URL}imgs/SMM.mov`} type="video/mp4" />
         </video>
       </div>
