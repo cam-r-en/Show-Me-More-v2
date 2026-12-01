@@ -135,7 +135,7 @@
   background-color: darkred;
   color: black;
   font-family: "Righteous", cursive, sans-serif;
-  font-size: 12px;
+  font-size: 0.75rem;
   text-align: center;
   cursor: pointer;
 }
@@ -306,7 +306,7 @@
   background-color: white;
   color: black;
   font-family: "Righteous", cursive, sans-serif;
-  font-size: 12px;
+  font-size: 0.75rem;
   cursor: pointer;
 }
 

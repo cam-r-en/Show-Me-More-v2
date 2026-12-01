@@ -2,6 +2,7 @@ import React, { useEffect, useState } from "react";
 import { useLocation, Link, useNavigate } from "react-router-dom";
 import {
   fetchResultsByCategory,
+  fetchMoreAlbumResults,
   fetchMoreGenreResults,
   fetchMoreGameResults,
 } from "../Components/itemResults/apiFetcher.js";
@@ -44,13 +45,16 @@ export default function Results() {
         const initialExhausted = {};
         const initialCounts = {};
         (data || []).forEach((group, index) => {
-          initialOffsets[index] = searchData.category === "Games"
-            ? group.items?.length || 100
-            : PAGE_SIZE;
+          initialOffsets[index] =
+            searchData.category === "Games"
+              ? group.items?.length || 100
+              : group.rawCount ?? PAGE_SIZE;
           initialCounts[index] = group.items?.length || 0;
-          // RAWG reports whether another page exists; music keeps its existing offset logic.
           initialExhausted[index] =
-            searchData.category === "Games" && !group.hasMore;
+            searchData.category === "Games"
+              ? !group.hasMore
+              : typeof group.rawCount === "number" &&
+                group.rawCount < PAGE_SIZE;
         });
         setGroupOffsets(initialOffsets);
         setExhaustedGroups(initialExhausted);
@@ -135,14 +139,26 @@ export default function Results() {
       }
 
       const currentGroup = results[groupIndex];
-      // Pass the displayed artists so this page can filter collaborations against earlier pages.
-      const moreResults = await fetchMoreGenreResults(
-        groupName,
-        "artist",
-        currentOffset,
-        PAGE_SIZE,
-        currentGroup.items,
-      );
+      const isAlbumSearch =
+        location.state?.category === "Music" &&
+        location.state?.subcategory?.toLowerCase() === "albums";
+      const moreResults = isAlbumSearch
+        ? await fetchMoreAlbumResults(
+            currentGroup.pagination,
+            currentOffset,
+            PAGE_SIZE,
+            [
+              ...currentGroup.items,
+              ...(currentGroup.sourceItem ? [currentGroup.sourceItem] : []),
+            ],
+          )
+        : await fetchMoreGenreResults(
+            groupName,
+            "artist",
+            currentOffset,
+            PAGE_SIZE,
+            currentGroup.items,
+          );
 
       if (moreResults.rawCount === 0) {
         setExhaustedGroups((prev) => ({ ...prev, [groupIndex]: true }));

@@ -1,4 +1,5 @@
 import {
+  fetchMoreAlbumResults,
   fetchLastfmResults,
   fetchMoreGenreResults,
   fetchMusicSuggestions,
@@ -11,7 +12,12 @@ import {
 } from "./gameResults.js";
 
 // Results uses the matching provider's pagination function for each category.
-export { fetchMoreGenreResults, fetchMoreGameResults, getAccessToken };
+export {
+  fetchMoreAlbumResults,
+  fetchMoreGenreResults,
+  fetchMoreGameResults,
+  getAccessToken,
+};
 
 // Match each form field's suggestionType to the provider that knows its data.
 const suggestionProviders = {

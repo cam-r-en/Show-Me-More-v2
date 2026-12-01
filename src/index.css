@@ -35,3 +35,16 @@ img,
 video {
   max-width: 100%;
 }
+
+@media (min-width: 1920px) {
+  :root {
+    font-size: clamp(17px, 0.72vw, 18px);
+  }
+
+  button,
+  input,
+  select,
+  textarea {
+    font-size: 1rem;
+  }
+}

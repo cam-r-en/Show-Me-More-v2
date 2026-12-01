@@ -261,9 +261,11 @@ export default function Home() {
           <source src={`${import.meta.env.BASE_URL}imgs/SMM.mov`} type="video/mp4" />
         </video>
         <div className="video-overlay"></div>
-        <video className="introVideo" autoPlay loop muted playsInline>
-          <source src={`${import.meta.env.BASE_URL}imgs/SMM.mov`} type="video/mp4" />
-        </video>
+        <div className="introVideoFrame">
+          <video className="introVideo" autoPlay loop muted playsInline>
+            <source src={`${import.meta.env.BASE_URL}imgs/SMM.mov`} type="video/mp4" />
+          </video>
+        </div>
       </div>
 
       <h2 className="subtext">a little more than what you're looking for...</h2>

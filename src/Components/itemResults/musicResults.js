@@ -607,8 +607,6 @@ async function fetchTagAlbumsWithFilters(
   limit = 50,
 ) {
   // Load each requested tag/page pair, then apply track-count limits when requested.
-  const trackConstraint = parseTrackRange(lengthsFilter?.[0]);
-
   return await Promise.all(
     tagsRaw.map(async (tagName) => {
       const pageNumbers = Array.from(
@@ -624,7 +622,7 @@ async function fetchTagAlbumsWithFilters(
 
           const res = await fetch(url);
           const data = await res.json();
-          return data.albums?.album || [];
+          return asResultList(data.albums?.album);
         }),
       );
 
@@ -633,35 +631,120 @@ async function fetchTagAlbumsWithFilters(
         formatLastFmAlbum(item, tagName),
       );
 
-      if (trackConstraint) {
-        const checkedItems = await Promise.all(
-          formattedItems.map(async (album) => {
-            const exactCount = await getEnrichedAlbumTrackCount(
-              album.subtitle,
-              album.name,
-            );
-            if (exactCount !== null) {
-              album.trackCount = exactCount;
-            }
-            return album;
-          }),
-        );
-
-        formattedItems = checkedItems.filter((album) => {
-          if (!album.trackCount) return true;
-          return (
-            album.trackCount >= trackConstraint.min &&
-            album.trackCount <= trackConstraint.max
-          );
-        });
-      }
+      formattedItems = await filterAlbumsByTrackCount(
+        formattedItems,
+        lengthsFilter,
+      );
 
       return {
         subgenreName: formatGenreName(tagName),
         items: formattedItems,
+        rawCount: rawItems.length,
+        pagination: {
+          type: "tag",
+          name: tagName,
+          lengthsFilter,
+        },
       };
     }),
   );
+}
+
+async function filterAlbumsByTrackCount(albums, lengthsFilter) {
+  const trackConstraint = parseTrackRange(lengthsFilter?.[0]);
+  if (!trackConstraint) return albums;
+
+  const checkedAlbums = await Promise.all(
+    albums.map(async (album) => {
+      const exactCount = await getEnrichedAlbumTrackCount(
+        album.subtitle,
+        album.name,
+      );
+      if (exactCount !== null) album.trackCount = exactCount;
+      return album;
+    }),
+  );
+
+  return checkedAlbums.filter((album) => {
+    if (!album.trackCount) return true;
+    return (
+      album.trackCount >= trackConstraint.min &&
+      album.trackCount <= trackConstraint.max
+    );
+  });
+}
+
+function getAlbumKey(name, artist) {
+  return `${(name || "").trim().toLowerCase()}::${(artist || "")
+    .trim()
+    .toLowerCase()}`;
+}
+
+export async function fetchMoreAlbumResults(
+  pagination,
+  offset = 30,
+  limit = 30,
+  previouslyShownAlbums = [],
+) {
+  if (
+    !pagination?.name ||
+    (pagination.type !== "tag" && pagination.type !== "artist")
+  ) {
+    throw new Error("Album pagination details are missing or invalid.");
+  }
+
+  const page = Math.floor(offset / limit) + 1;
+  const isArtist = pagination.type === "artist";
+  const method = isArtist ? "artist.gettopalbums" : "tag.gettopalbums";
+  const parameter = isArtist ? "artist" : "tag";
+  const response = await fetch(
+    `https://ws.audioscrobbler.com/2.0/?method=${method}&${parameter}=${encodeURIComponent(
+      pagination.name,
+    )}&api_key=${LASTFM_API_KEY}&format=json&limit=${limit}&page=${page}`,
+  );
+  if (!response.ok) {
+    throw new Error(`Last.fm album pagination failed: ${response.status}`);
+  }
+
+  const data = await response.json();
+  if (data.error) {
+    throw new Error(
+      data.message || `Last.fm album pagination failed: ${data.error}`,
+    );
+  }
+
+  const rawItems = asResultList(
+    isArtist ? data.topalbums?.album : data.albums?.album,
+  );
+  const seenAlbums = new Set(
+    previouslyShownAlbums.map((album) =>
+      getAlbumKey(
+        album.name || album.title,
+        album.artist || album.subtitle,
+      ),
+    ),
+  );
+  const uniqueItems = rawItems.filter((album) => {
+    const key = getAlbumKey(
+      album.name,
+      typeof album.artist === "object" ? album.artist.name : album.artist,
+    );
+    if (seenAlbums.has(key)) return false;
+    seenAlbums.add(key);
+    return true;
+  });
+
+  const formattedItems = uniqueItems.map((album) =>
+    formatLastFmAlbum(album, isArtist ? null : pagination.name),
+  );
+
+  return {
+    items: await filterAlbumsByTrackCount(
+      formattedItems,
+      pagination.lengthsFilter,
+    ),
+    rawCount: rawItems.length,
+  };
 }
 
 export async function fetchMoreGenreResults(
@@ -669,36 +752,33 @@ export async function fetchMoreGenreResults(
   searchType = "artist",
   offset = 50,
   limit = 20,
-  previouslyShownArtists = [],
+  previouslyShownItems = [],
 ) {
+  const rawGenre = genreName.toLowerCase();
+  if (searchType === "album") {
+    return fetchMoreAlbumResults(
+      { type: "tag", name: rawGenre },
+      offset,
+      limit,
+      previouslyShownItems,
+    );
+  }
+
   // Convert the Results page's item offset to a Last.fm page number.
   const page = Math.floor(offset / limit) + 1;
   const spotifyToken = await getSpotifyAccessToken();
-  const rawGenre = genreName.toLowerCase();
-
-  if (searchType === "album") {
-    const results = await fetchTagAlbumsWithFilters(
-      [rawGenre],
-      [],
-      page,
-      1,
-      limit,
-    );
-    return results[0]?.items || [];
-  } else {
-    const results = await fetchTagArtists(
-      [rawGenre],
-      spotifyToken,
-      page,
-      1,
-      limit,
-      previouslyShownArtists,
-    );
-    return {
-      items: results[0]?.items || [],
-      rawCount: results[0]?.rawCount || 0,
-    };
-  }
+  const results = await fetchTagArtists(
+    [rawGenre],
+    spotifyToken,
+    page,
+    1,
+    limit,
+    previouslyShownItems,
+  );
+  return {
+    items: results[0]?.items || [],
+    rawCount: results[0]?.rawCount || 0,
+  };
 }
 
 export async function fetchLastfmResults(formData) {
@@ -815,7 +895,6 @@ export async function fetchLastfmResults(formData) {
         .slice(0, 5);
 
       if (targetAlbums.length === 0) return [];
-      const trackConstraint = parseTrackRange(formData.lengths?.[0]);
 
       const albumGroupPromises = targetAlbums.map(async (selection) => {
         const queryName = (selection.name || selection.title).trim();
@@ -874,73 +953,59 @@ export async function fetchLastfmResults(formData) {
         const searchedAlbum = infoData.album
           ? formatLastFmAlbum(infoData.album)
           : selectedAlbum || formatLastFmAlbum(matchedAlbum);
-        const rawTags = infoData.album?.tags?.tag || [];
-
-        const primaryTag =
-          Array.isArray(rawTags) && rawTags.length > 0 ? rawTags[0].name : null;
+        const rawTags = asResultList(infoData.album?.tags?.tag);
+        const primaryTag = rawTags[0]?.name || null;
+        const pageSize = 30;
 
         let rawItems = [];
         if (primaryTag) {
           const tagUrl = `https://ws.audioscrobbler.com/2.0/?method=tag.gettopalbums&tag=${encodeURIComponent(
             primaryTag,
-          )}&api_key=${LASTFM_API_KEY}&format=json&limit=50`;
+          )}&api_key=${LASTFM_API_KEY}&format=json&limit=${pageSize}&page=1`;
           const tagRes = await fetch(tagUrl);
           const tagData = await tagRes.json();
-          rawItems = tagData.albums?.album || [];
+          rawItems = asResultList(tagData.albums?.album);
         } else {
           const artistUrl = `https://ws.audioscrobbler.com/2.0/?method=artist.gettopalbums&artist=${encodeURIComponent(
             artistName,
-          )}&api_key=${LASTFM_API_KEY}&format=json&limit=50`;
+          )}&api_key=${LASTFM_API_KEY}&format=json&limit=${pageSize}&page=1`;
           const artistRes = await fetch(artistUrl);
           const artistData = await artistRes.json();
-          rawItems = artistData.topalbums?.album || [];
+          rawItems = asResultList(artistData.topalbums?.album);
         }
 
-        const albumKey = (name, artist) =>
-          `${name.toLowerCase()}::${artist.toLowerCase()}`;
-        const seenNames = new Set([albumKey(albumName, artistName)]);
-
-        let uniqueItems = [];
-        for (const sim of rawItems) {
-          const simArtist =
-            typeof sim.artist === "object" ? sim.artist.name : sim.artist;
-          const simNameKey = albumKey(sim.name, simArtist || "");
-          if (seenNames.has(simNameKey)) continue;
-
-          seenNames.add(simNameKey);
-          uniqueItems.push(sim);
-        }
+        const seenNames = new Set([getAlbumKey(albumName, artistName)]);
+        const uniqueItems = rawItems.filter((album) => {
+          const artist =
+            typeof album.artist === "object"
+              ? album.artist.name
+              : album.artist;
+          const key = getAlbumKey(album.name, artist);
+          if (seenNames.has(key)) return false;
+          seenNames.add(key);
+          return true;
+        });
 
         let formattedItems = uniqueItems.map((sim) =>
           formatLastFmAlbum(sim, primaryTag),
         );
 
-        if (trackConstraint) {
-          const checkedItems = await Promise.all(
-            formattedItems.map(async (album) => {
-              const exactCount = await getEnrichedAlbumTrackCount(
-                album.subtitle,
-                album.name,
-              );
-              if (exactCount !== null) album.trackCount = exactCount;
-              return album;
-            }),
-          );
-
-          formattedItems = checkedItems.filter((album) => {
-            if (!album.trackCount) return true;
-            return (
-              album.trackCount >= trackConstraint.min &&
-              album.trackCount <= trackConstraint.max
-            );
-          });
-        }
+        formattedItems = await filterAlbumsByTrackCount(
+          formattedItems,
+          formData.lengths,
+        );
 
         return {
           subgenreName: `Similar to: ${albumName} (${artistName})`,
           // Keep the exact searched release visible above its similar albums.
           sourceItem: searchedAlbum,
           items: formattedItems,
+          rawCount: rawItems.length,
+          pagination: {
+            type: primaryTag ? "tag" : "artist",
+            name: primaryTag || artistName,
+            lengthsFilter: formData.lengths,
+          },
         };
       });
 
@@ -950,7 +1015,7 @@ export async function fetchLastfmResults(formData) {
 
     if (subfield === "Something New") {
       if (!formData.none || formData.none.length === 0) return [];
-      // Fetches 2 pages / 100 albums starting from page 1
+      // Fetch one page of 30 albums for each selected genre.
       return await fetchTagAlbumsWithFilters(
         formData.none,
         formData.lengths,
