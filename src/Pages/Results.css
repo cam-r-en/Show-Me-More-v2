@@ -5,6 +5,109 @@
   margin-bottom: 10px;
 }
 
+.results-loading {
+  display: grid;
+  min-height: 100vh;
+  min-height: 100svh;
+  place-items: center;
+  overflow: hidden;
+  background-color: black;
+}
+
+.results-loading-mark {
+  display: flex;
+  align-items: baseline;
+  color: #39d353;
+  font-family: "Silkscreen", sans-serif;
+  font-size: clamp(2rem, 9vw, 5rem);
+  text-shadow: 0 0 18px rgba(57, 211, 83, 0.4);
+}
+
+.results-loading-word {
+  display: flex;
+  align-items: baseline;
+}
+
+.results-loading-letter {
+  display: inline-block;
+  animation: results-loading-letter-hop 2.1s
+    cubic-bezier(0.36, 0.07, 0.19, 0.97) infinite;
+  transform-origin: center bottom;
+}
+
+.results-loading-letter:nth-child(2) {
+  animation-delay: 0.12s;
+}
+
+.results-loading-letter:nth-child(3) {
+  animation-delay: 0.24s;
+}
+
+.results-loading-letter:nth-child(4) {
+  animation-delay: 0.36s;
+}
+
+.results-loading-letter:nth-child(5) {
+  animation-delay: 0.48s;
+}
+
+.results-loading-letter:nth-child(6) {
+  animation-delay: 0.6s;
+}
+
+.results-loading-space {
+  margin-left: 0.3em;
+}
+
+.results-loading-dots {
+  display: inline-flex;
+  width: 1.15em;
+}
+
+.results-loading-dot {
+  opacity: 0;
+  animation: results-loading-dot 2.1s ease-in-out infinite;
+  animation-delay: 1.02s;
+}
+
+.results-loading-dot:nth-child(2) {
+  animation-delay: 1.14s;
+}
+
+.results-loading-dot:nth-child(3) {
+  animation-delay: 1.26s;
+}
+
+@keyframes results-loading-letter-hop {
+  0%,
+  18%,
+  100% {
+    transform: translateY(0) scaleY(1);
+  }
+
+  8% {
+    transform: translateY(-0.5em) scaleY(1.05);
+  }
+
+  12% {
+    transform: translateY(0.04em) scaleY(0.88);
+  }
+}
+
+@keyframes results-loading-dot {
+  0%,
+  4%,
+  24%,
+  100% {
+    opacity: 0;
+  }
+
+  8%,
+  20% {
+    opacity: 1;
+  }
+}
+
 .r-top {
   display: flex;
   width: 100%;
@@ -215,5 +318,16 @@
   .r-card-grid {
     grid-template-columns: repeat(auto-fit, minmax(min(100%, 125px), 1fr));
     width: calc(100% - 24px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .results-loading-word,
+  .results-loading-dot {
+    animation: none;
+  }
+
+  .results-loading-dot {
+    opacity: 1;
   }
 }

@@ -66,7 +66,33 @@ export default function Results() {
     loadData();
   }, [location.state]);
 
-  if (loading) return <div>Loading results...</div>;
+  if (loading) {
+    return (
+      <div
+        className="results-loading"
+        role="status"
+        aria-label="Loading search results"
+      >
+        <div className="results-loading-mark" aria-hidden="true">
+          <span className="results-loading-word">
+            <span className="results-loading-letter">S</span>
+            <span className="results-loading-letter">h</span>
+            <span className="results-loading-letter">o</span>
+            <span className="results-loading-letter">w</span>
+            <span className="results-loading-letter results-loading-space">
+              M
+            </span>
+            <span className="results-loading-letter">e</span>
+          </span>
+          <span className="results-loading-dots">
+            <span className="results-loading-dot">.</span>
+            <span className="results-loading-dot">.</span>
+            <span className="results-loading-dot">.</span>
+          </span>
+        </div>
+      </div>
+    );
+  }
   if (error) return <div>Error: {error}</div>;
 
   const isGrouped =
