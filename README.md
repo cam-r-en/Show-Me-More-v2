@@ -54,6 +54,7 @@ _3. RAWG_
 ## Soon To Be Added:
 - [ ] More Media (Books, TV, Movies, etc.)
 - [ ] Proper backend so music images can properly appear
+- [ ] Fix video playback of framerate drops
 
 ## Quick Note:
 - Music media (images specifically), don't appear because of restrictions from Spotify and Last.fm API
