@@ -32,8 +32,10 @@ _1. Last.fm_
       - Album Durations
       - Overviews
       - etc.
+
 _2. Spotify_
   - Fallback for grabbing artists' images (since Last.fm restricted that feature)
+
 _3. RAWG_
   - The foundation for all gaming content discovered on the site
   - Grabs all appropriate details including:
