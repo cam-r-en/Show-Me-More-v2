@@ -1,6 +1,11 @@
 import { useItemDetails } from "./useItemDetails.js";
 import { getItemImage, getItemDetails } from "./utility.js";
-import { ModalDetailsList, FeaturedContent, ModalActions } from "./ModalContentParts.jsx";
+import {
+  AlbumTracklist,
+  ModalDetailsList,
+  FeaturedContent,
+  ModalActions,
+} from "./ModalContentParts.jsx";
 import "./Modal.css";
 
 // The modal stays focused on layout; the hook prepares item data and child
@@ -25,27 +30,46 @@ export default function FullCard({
     displayItem.externalUrl ||
     displayItem.url ||
     displayItem.external_urls?.spotify;
+  const isAlbum = displayItem.type === "album";
 
   return (
     <div className="modal-overlay" onClick={onClose}>
       {/* e.stopPropagation prevents clicks inside the modal card from closing it */}
       <div className="modal-content" onClick={(e) => e.stopPropagation()}>
-        <button className="modal-close" onClick={onClose}>
-          ✕
+        <button
+          className="modal-close"
+          onClick={onClose}
+          aria-label="Close details"
+        >
+          <span className="modal-close-desktop">✕</span>
+          <span className="modal-close-mobile">{"<"}</span>
         </button>
 
         <img
           src={imageSrc}
           alt={displayItem.name || displayItem.title}
-          className="modal-image"
+          className={`modal-image${isAlbum ? " modal-image-album" : ""}`}
         />
         
         <h3 className="modal-title">{displayItem.name || displayItem.title}</h3>
 
         {/* Keep metadata, artist recommendations, and navigation actions in separate sections. */}
         <ModalDetailsList details={details} />
+        {displayItem.bioSourceUrl && (
+          <a
+            className="modal-source-link"
+            href={displayItem.bioSourceUrl}
+            target="_blank"
+            rel="noreferrer"
+          >
+            Description source: Wikipedia
+          </a>
+        )}
         
         <FeaturedContent displayItem={displayItem} />
+        {(displayItem.type === "album" || displayItem.type === "music") && (
+          <AlbumTracklist tracks={displayItem.tracklist} />
+        )}
 
         <ModalActions externalUrl={externalUrl} onNavigate={onNavigate} />
       </div>

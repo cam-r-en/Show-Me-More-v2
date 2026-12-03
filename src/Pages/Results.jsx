@@ -2,7 +2,6 @@ import React, { useEffect, useState } from "react";
 import { useLocation, Link, useNavigate } from "react-router-dom";
 import {
   fetchResultsByCategory,
-  fetchMoreAlbumResults,
   fetchMoreGenreResults,
   fetchMoreGameResults,
 } from "../Components/itemResults/apiFetcher.js";
@@ -51,10 +50,12 @@ export default function Results() {
               : group.rawCount ?? PAGE_SIZE;
           initialCounts[index] = group.items?.length || 0;
           initialExhausted[index] =
-            searchData.category === "Games"
+            typeof group.hasMore === "boolean"
               ? !group.hasMore
-              : typeof group.rawCount === "number" &&
-                group.rawCount < PAGE_SIZE;
+              : searchData.category === "Games"
+                ? !group.hasMore
+                : typeof group.rawCount === "number" &&
+                  group.rawCount < PAGE_SIZE;
         });
         setGroupOffsets(initialOffsets);
         setExhaustedGroups(initialExhausted);
@@ -103,7 +104,7 @@ export default function Results() {
     Array.isArray(results) && results[0]?.subgenreName !== undefined;
 
   // Handle fetching more items
-  const handleLoadMore = async (groupIndex, groupName) => {
+  const handleLoadMore = async (groupIndex) => {
     // Fallback to 100 if offset hasn't been set yet
     const currentOffset = groupOffsets[groupIndex] ?? 100;
     if (loadingMore[groupIndex]) return; // Prevent concurrent double-clicks
@@ -139,28 +140,38 @@ export default function Results() {
       }
 
       const currentGroup = results[groupIndex];
-      const isAlbumSearch =
-        location.state?.category === "Music" &&
-        location.state?.subcategory?.toLowerCase() === "albums";
-      const moreResults = isAlbumSearch
-        ? await fetchMoreAlbumResults(
-            currentGroup.pagination,
-            currentOffset,
-            PAGE_SIZE,
-            [
-              ...currentGroup.items,
-              ...(currentGroup.sourceItem ? [currentGroup.sourceItem] : []),
-            ],
-          )
-        : await fetchMoreGenreResults(
-            groupName,
-            "artist",
-            currentOffset,
-            PAGE_SIZE,
-            currentGroup.items,
-          );
+      const moreResults = await fetchMoreGenreResults(
+        currentGroup.pagination,
+        currentOffset,
+        PAGE_SIZE,
+        [
+          ...currentGroup.items,
+          ...(currentGroup.sourceItem ? [currentGroup.sourceItem] : []),
+        ],
+      );
 
-      if (moreResults.rawCount === 0) {
+      if (moreResults.rawCount === 0 || moreResults.hasMore === false) {
+        if (moreResults.rawCount > 0) {
+          setResults((prevResults) => {
+            const newResults = [...prevResults];
+            const currentGroupItems = newResults[groupIndex].items;
+            const existingIds = new Set(currentGroupItems.map((item) => item.id));
+            const uniqueNewItems = moreResults.items.filter(
+              (item) => !existingIds.has(item.id),
+            );
+            newResults[groupIndex] = {
+              ...newResults[groupIndex],
+              items: [...currentGroupItems, ...uniqueNewItems],
+              hasMore: moreResults.hasMore,
+            };
+            return newResults;
+          });
+          setGroupOffsets((prev) => ({
+            ...prev,
+            [groupIndex]: currentOffset + PAGE_SIZE,
+          }));
+          setCollapsedGroups((prev) => ({ ...prev, [groupIndex]: false }));
+        }
         setExhaustedGroups((prev) => ({ ...prev, [groupIndex]: true }));
       } else {
         setResults((prevResults) => {
@@ -173,14 +184,13 @@ export default function Results() {
             (item) => !existingIds.has(item.id),
           );
 
-          newResults[groupIndex].items = [
-            ...currentGroupItems,
-            ...uniqueNewItems,
-          ];
+          newResults[groupIndex] = {
+            ...newResults[groupIndex],
+            items: [...currentGroupItems, ...uniqueNewItems],
+            hasMore: moreResults.hasMore,
+          };
           return newResults;
         });
-        setCollapsedGroups((prev) => ({ ...prev, [groupIndex]: false }));
-
         // Advance by the raw page size, even if every result on this page was filtered out.
         setGroupOffsets((prev) => ({
           ...prev,
@@ -233,7 +243,9 @@ export default function Results() {
 
           return (
             <div key={groupKey} className="subgenre-group">
-              <h3 className="r-sub">{group.subgenreName.toUpperCase()}</h3>
+              <h3 className="r-sub">
+                {group.heading || group.subgenreName.toUpperCase()}
+              </h3>
 
               {group.sourceItem && (
                 /* Show the exact searched card separately from the recommendations below it. */
@@ -264,13 +276,17 @@ export default function Results() {
                     </div>
                   </div>
                   <div className="resultsDivider" role="separator">
-                    <span>Similar results</span>
+                    <span>{group.recommendationLabel || "Similar results"}</span>
                   </div>
                 </div>
               )}
 
               {group.items.length === 0 && (
-                <p className="no-results">No similar results found.</p>
+                <p className="no-results">
+                  {group.recommendationLabel
+                    ? `No ${group.recommendationLabel.toLowerCase()} found.`
+                    : "No similar results found."}
+                </p>
               )}
 
               <div className="r-card-grid">
@@ -315,7 +331,7 @@ export default function Results() {
                   <button
                     className="toggle-more-btn"
                     onClick={() =>
-                      handleLoadMore(groupIndex, group.subgenreName)
+                      handleLoadMore(groupIndex)
                     }
                     disabled={isLoadingMore}
                   >
@@ -384,7 +400,8 @@ export default function Results() {
                 category: "Music",
                 subcategory: "albums",
                 subfield: "Similar Albums",
-                query: [itemName],
+                // Retain provider IDs and credits for catalog-based matching.
+                query: [selectedItem],
                 none: [],
                 lengths: ["Doesn't Matter"],
               },
@@ -397,7 +414,8 @@ export default function Results() {
               category: "Music",
               subcategory: "artists",
               subfield: "Similar Artists",
-              query: [itemName],
+              // Retain the artist ID so track-credit lookup can use the catalog.
+              query: [selectedItem],
               none: [],
               lengths: [],
             },

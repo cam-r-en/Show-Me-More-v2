@@ -1,21 +1,60 @@
 import { FALLBACK_GAME_IMAGE } from "../itemResults/gameResults.js";
 
-// Last.fm's default image is a generic placeholder, so treat it as missing art.
-export const getLastFmCover = (images) => {
-  if (!Array.isArray(images)) return "";
-  const cover =
-    images.find((image) => image.size === "extralarge")?.["#text"] ||
-    images.find((image) => image.size === "large")?.["#text"] ||
-    images.find((image) => image.size === "medium")?.["#text"] ||
-    "";
-  return cover && !cover.includes("2a96cbd8b46e442fc41c2b86b821562f")
-    ? cover
-    : "";
-};
-
 // Ignore punctuation and letter case when comparing provider search results.
 export const normalizeMusicName = (name) =>
   name.toLowerCase().replace(/[^a-z0-9]/g, "");
+
+// Filter non-standard releases out of artist album and track highlights.
+export const isNonStandardAlbumTitle = (title) => {
+  const albumTitle = String(title || "");
+  const isLiveRecording =
+    /(?:^|[\s:])live(?:\s+(?:at|from|in|on|recording|album|concert|session|performance|tour)\b|\s*[:\-–—]|\s*\(|$)/i.test(
+      albumTitle,
+    ) || /\b(?:unplugged|live session)\b/i.test(albumTitle);
+  const isCompilation =
+    /\b(?:greatest(?:\s+hits)?|best of|compilation|anthology|collection|soundtrack|essentials?|curtain call|hits|number\s+ones?|definitive|indispensable|discography|up next|artist of the year|this is it|in the mix)\b/i.test(
+      albumTitle,
+    ) ||
+    /:\s*the album$/i.test(albumTitle) ||
+    /\bhistory\s*[-:]\s*past,\s*present\b/i.test(albumTitle);
+  const isShortRelease =
+    /\b(?:single|ep)\s*\)?$/i.test(albumTitle);
+  const isAlternateEdition =
+    /\b(?:deluxe|expanded|anniversary|remaster(?:ed)?|special edition|apple music edition|collectors?|bonus tracks?|instrumentals?)\b/i.test(
+      albumTitle,
+    );
+
+  return (
+    isLiveRecording ||
+    isCompilation ||
+    isShortRelease ||
+    isAlternateEdition
+  );
+};
+
+// Normalize provider-formatted collaborations into names for credit matching.
+export const splitArtistCredits = (artistCredit) =>
+  String(artistCredit || "")
+    .split(/,\s*|\s*&\s*|\s+\band\b\s+|\s*\/\s*/i)
+    .map((artistName) => artistName.trim())
+    .filter(Boolean);
+
+// Separate a track title from any featured-artist text embedded in the title.
+export const parseTrackCredits = (trackName) => {
+  const title = String(trackName || "");
+  const featureMatch =
+    title.match(
+      /(?:\(|\[)\s*(?:feat(?:uring)?|ft)\.?\s+([^)]+)(?:\)|\])/i,
+    ) || title.match(/\s+(?:feat(?:uring)?|ft)\.?\s+(.+)$/i);
+  const featuredArtists = featureMatch
+    ? splitArtistCredits(featureMatch[1].replace(/[.!?]+$/, ""))
+    : [];
+
+  return {
+    title: featureMatch ? title.replace(featureMatch[0], "").trim() : title,
+    featuredArtists,
+  };
+};
 
 // Support image fields used by the different APIs; games use the shared local fallback.
 export const getItemImage = (item, customImages = {}) => {
@@ -44,6 +83,15 @@ export const formatDuration = (totalSeconds) => {
     return `${hours} hr ${remainingMins} min`;
   }
   return `${minutes} mins`;
+};
+
+// Format track durations as minutes and seconds rather than rounded minutes.
+export const formatTrackDuration = (durationMs) => {
+  const totalSeconds = Math.floor(Number(durationMs) / 1000);
+  if (!Number.isFinite(totalSeconds) || totalSeconds <= 0) return null;
+  const minutes = Math.floor(totalSeconds / 60);
+  const seconds = String(totalSeconds % 60).padStart(2, "0");
+  return `${minutes}:${seconds}`;
 };
 
 // Turn provider HTML into readable text, optionally keep album summaries to
@@ -89,7 +137,16 @@ export const getItemDetails = (item) => {
   // Normalize provider-specific creator fields to one human-readable label.
   const creator = item.creator || item.author || item.developers || item.developer || item.director || item.artist;
   if (creator) {
-    const creatorLabel = item.author ? "Author" : item.developers || item.developer ? "Developer" : item.director ? "Director" : "Creator";
+    const creatorLabel =
+      item.author
+        ? "Author"
+        : item.developers || item.developer
+          ? "Developer"
+          : item.director
+            ? "Director"
+            : item.type === "album"
+              ? "Artist"
+              : "Creator";
     addDetail(creatorLabel, creator);
   }
 
@@ -99,8 +156,8 @@ export const getItemDetails = (item) => {
   if (!isGenreItem && Array.isArray(activeGenres) && activeGenres.length > 0) {
     const genreList = activeGenres.map((g) => (typeof g === "string" ? g : g.name)).join(", ");
     addDetail("Genres", genreList);
-  } else if (!isGenreItem && item.genre) {
-    addDetail("Genres", item.genre);
+  } else if (!isGenreItem && (item.genre || item.primaryGenreName)) {
+    addDetail("Genres", item.genre || item.primaryGenreName);
   }
 
   // Game detail cards expose their available RAWG platforms as one readable field.
@@ -128,8 +185,22 @@ export const getItemDetails = (item) => {
   if (item.followers) addDetail("Followers", item.followers);
   if (item.metricsCount) addDetail("Engagement", item.metricsCount);
 
-  if (item.itemCount) {
-    addDetail(item.type === "book" ? "Pages" : item.type === "game" ? "Levels / Modes" : "Length", item.itemCount);
+  const itemCount =
+    item.itemCount ||
+    (item.type === "album" && item.trackCount
+      ? `${item.trackCount} tracks`
+      : null);
+  if (itemCount) {
+    addDetail(
+      item.type === "book"
+        ? "Pages"
+        : item.type === "game"
+          ? "Levels / Modes"
+          : item.type === "album"
+            ? "Tracks"
+            : "Length",
+      itemCount,
+    );
   }
   if (item.length) addDetail("Duration", item.length);
 
@@ -139,7 +210,7 @@ export const getItemDetails = (item) => {
   }
 
   // Descriptions are plain text and album summaries are limited to their first paragraph.
-  if (item.bio || item.description || item.about) {
+  if (item.bio || item.description || item.about || item.summary) {
     addDetail("Description", toPlainText(item.bio || item.description || item.about || item.summary, item.type === "album"));
   }
 

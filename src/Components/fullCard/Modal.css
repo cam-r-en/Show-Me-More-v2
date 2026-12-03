@@ -68,8 +68,11 @@
   font-size: 1.2rem;
   cursor: pointer;
 }
+.modal-close-mobile {
+  display: none;
+}
 .modal-close:hover {
-  color: #fff;
+  color: #ff4b5c;
 }
 
 .modal-image {
@@ -79,6 +82,14 @@
   border-radius: 8px;
   margin-bottom: 12px;
 }
+
+.modal-image-album {
+  /* Preserve square cover art instead of applying the shared landscape height cap. */
+  height: auto;
+  max-height: none;
+  aspect-ratio: 1;
+}
+
 .modal-title {
   max-width: 100%;
   margin: 8px 0;
@@ -93,6 +104,17 @@
   line-height: 1.6;
   text-align: left;
   width: 100%;
+}
+
+.modal-source-link {
+  align-self: flex-start;
+  margin: -8px 0 12px;
+  color: #aaa;
+  font-size: 0.75rem;
+}
+
+.modal-source-link:hover {
+  color: #fff;
 }
 
 /* Lay out artist, game-series, and console-exclusive lists responsively inside the modal. */
@@ -162,6 +184,52 @@
   text-decoration: underline;
 }
 
+.modal-tracklist {
+  width: 100%;
+  margin: 16px 0;
+  text-align: left;
+}
+.modal-tracklist h4 {
+  margin: 0 0 8px;
+}
+.modal-tracklist ol {
+  margin: 0;
+  padding-left: 28px;
+}
+.modal-tracklist li {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 7px 0;
+  border-bottom: 1px solid #34343c;
+  font-size: 0.82rem;
+}
+.modal-track-details {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+}
+.modal-track-title {
+  color: #ffffff;
+  text-decoration: none;
+  overflow-wrap: anywhere;
+}
+.modal-track-title:hover {
+  text-decoration: underline;
+}
+.modal-track-features,
+.modal-track-duration {
+  color: #aaa;
+  font-size: 0.75rem;
+}
+.modal-track-duration {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
 /* Put the external provider link and the app's internal action side by side when space allows. */
 .modal-actions {
   display: flex;
@@ -206,6 +274,55 @@
 
   .modal-featured-content {
     grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* Treat item details as a dedicated screen on phones and tablets. */
+@media (max-width: 1024px) {
+  .modal-overlay {
+    align-items: stretch;
+    justify-content: stretch;
+    padding: 0;
+    background: #101014;
+    backdrop-filter: none;
+    animation: none;
+  }
+
+  .modal-content {
+    width: 100%;
+    max-width: none;
+    height: 100%;
+    max-height: none;
+    justify-content: flex-start;
+    padding: calc(64px + env(safe-area-inset-top, 0px))
+      24px calc(24px + env(safe-area-inset-bottom, 0px));
+    border-radius: 0;
+    box-shadow: none;
+    animation: none;
+  }
+
+  .modal-close {
+    /* Let the back control scroll with the card instead of staying pinned to the screen. */
+    position: absolute;
+    z-index: 1;
+    top: calc(12px + env(safe-area-inset-top, 0px));
+    right: auto;
+    left: calc(12px + env(safe-area-inset-left, 0px));
+    font-size: 1.6rem;
+  }
+
+  .modal-close-desktop {
+    display: none;
+  }
+
+  .modal-close-mobile {
+    display: inline;
+  }
+}
+
+@media (min-width: 1025px) {
+  .modal-content {
+    padding-top: 48px;
   }
 }
 

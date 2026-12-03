@@ -1,4 +1,5 @@
 import { FALLBACK_GAME_IMAGE } from "../itemResults/gameResults.js";
+import { formatTrackDuration } from "./utility.js";
 
 const defaultSongCover = `${import.meta.env.BASE_URL}imgs/Default%20%5BSongs%5D.png`;
 
@@ -91,6 +92,47 @@ export function FeaturedContent({ displayItem }) {
         </section>
       ))}
     </div>
+  );
+}
+
+// Show the album's complete provider-supplied track listing and credits.
+export function AlbumTracklist({ tracks = [] }) {
+  if (!tracks.length) return null;
+
+  return (
+    <section className="modal-tracklist">
+      <h4>Tracklist</h4>
+      <ol>
+        {tracks.map((track, index) => (
+          <li key={track.externalUrl || `${track.name}-${index}`}>
+            <div className="modal-track-details">
+              {track.externalUrl ? (
+                <a
+                  className="modal-track-title"
+                  href={track.externalUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  {track.name}
+                </a>
+              ) : (
+                <span className="modal-track-title">{track.name}</span>
+              )}
+              {track.featuredArtists?.length > 0 && (
+                <span className="modal-track-features">
+                  feat. {track.featuredArtists.join(", ")}
+                </span>
+              )}
+            </div>
+            {formatTrackDuration(track.durationMs) && (
+              <time className="modal-track-duration">
+                {formatTrackDuration(track.durationMs)}
+              </time>
+            )}
+          </li>
+        ))}
+      </ol>
+    </section>
   );
 }
 

@@ -39,7 +39,6 @@ jobs:
         run: npm run build
         env:
           VITE_BASE_PATH: ${{ steps.pages.outputs.base_path }}
-          VITE_LASTFM_API_KEY: ${{ vars.VITE_LASTFM_API_KEY }}
           VITE_RAWG_API_KEY: ${{ vars.VITE_RAWG_API_KEY }}
 
       - name: Upload Pages artifact

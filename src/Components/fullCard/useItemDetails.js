@@ -1,14 +1,107 @@
 import { useState, useEffect } from "react";
-import { getSpotifyAccessToken } from "../homeAPI.js";
-import { searchSpotifyItem } from "./mediaAPI.js";
-import { formatDuration, getLastFmCover } from "./utility.js";
 import {
   fetchGameSeriesResults,
   fetchPopularConsoleExclusives,
 } from "../itemResults/gameResults.js";
+import { getSpotifyAccessToken } from "../homeAPI.js";
+import {
+  fetchSpotifyAlbumTracks,
+  fetchWikipediaSummary,
+  lookupItunes,
+  searchItunes as searchItunesPage,
+  searchSpotifyItem,
+} from "./mediaAPI.js";
+import {
+  isNonStandardAlbumTitle,
+  normalizeMusicName,
+  parseTrackCredits,
+  splitArtistCredits,
+} from "./utility.js";
 
-const LASTFM_API_KEY = import.meta.env.VITE_LASTFM_API_KEY;
 const RAWG_API_KEY = import.meta.env.VITE_RAWG_API_KEY;
+
+// Keep umbrella-genre descriptions broad when Wikipedia search resolves to a narrower genre.
+const musicGenreDescriptions = {
+  alternative:
+    "Alternative is a broad umbrella for music that sits outside or challenges mainstream conventions. It spans distinct styles, including indie and alternative rock, alternative hip-hop, and alternative R&B, rather than describing one single sound.",
+  metal:
+    "Metal, or heavy metal, is a rock genre known for amplified distortion, heavy guitar riffs, forceful rhythms, and powerful vocals. Its many subgenres range from traditional heavy metal and thrash to doom and death metal.",
+};
+
+async function searchItunes(entity, term, attribute) {
+  const { items } = await searchItunesPage(entity, term, {
+    attribute,
+  });
+  return items;
+}
+
+function withLoggedFallback(promise, message, fallback) {
+  return promise.catch((error) => {
+    console.error(message, error);
+    return fallback;
+  });
+}
+
+function matchesArtist(candidateArtist, selectedArtist) {
+  return normalizeMusicName(candidateArtist) === normalizeMusicName(selectedArtist);
+}
+
+function matchesArtistCredit(artistCredit, selectedArtist) {
+  if (matchesArtist(artistCredit, selectedArtist)) return true;
+  return splitArtistCredits(artistCredit).some((artistName) =>
+    matchesArtist(artistName, selectedArtist),
+  );
+}
+
+function getAlbumEditionBaseTitle(title) {
+  return String(title || "")
+    .replace(
+      /\s*(?:\(|\[)[^)]*(?:deluxe|expanded|anniversary|remaster(?:ed)?|special|collector|bonus\s+tracks?)[^)]*(?:\)|\])\s*$/i,
+      "",
+    )
+    .replace(
+      /\s*[-:–—]\s*(?:deluxe|expanded|anniversary|remaster(?:ed)?|special|collector|bonus\s+tracks?)[\w\s'’.-]*$/i,
+      "",
+    )
+    .trim();
+}
+
+function getAlbumTrack(track, albumArtist) {
+  const fullName = track.trackName || track.name || "";
+  const parsedCredits = parseTrackCredits(fullName);
+  const featuredArtists = [...parsedCredits.featuredArtists];
+  const creditedArtists = Array.isArray(track.artists)
+    ? track.artists
+        .slice(1)
+        .map((artist) =>
+          typeof artist === "string" ? artist : artist?.name || "",
+        )
+        .filter(Boolean)
+    : splitArtistCredits(track.artistName).filter(
+        (name) => !matchesArtist(name, albumArtist),
+      );
+
+  for (const artist of creditedArtists) {
+    if (
+      !featuredArtists.some(
+        (featuredArtist) => matchesArtist(featuredArtist, artist),
+      )
+    ) {
+      featuredArtists.push(artist);
+    }
+  }
+
+  return {
+    name: parsedCredits.title,
+    externalUrl:
+      track.trackViewUrl ||
+      track.externalUrl ||
+      track.external_urls?.spotify ||
+      "",
+    durationMs: Number(track.trackTimeMillis || track.durationMs) || null,
+    featuredArtists,
+  };
+}
 
 // Load provider-specific details for the selected item, then return one
 // display-ready object that the modal can render consistently.
@@ -75,82 +168,294 @@ export function useItemDetails(item) {
         .catch((err) =>
           console.error("Error fetching console exclusive games:", err),
         );
-    // Last.fm supplies summaries and tags for music genres.
+    // Wikipedia provides descriptions for genre cards.
     } else if (["genre", "tag", "category"].includes(resolvedType)) {
-      fetch(`https://ws.audioscrobbler.com/2.0/?method=tag.getinfo&tag=${encodeURIComponent(itemName)}&api_key=${LASTFM_API_KEY}&format=json`)
-        .then((res) => res.json())
-        .then((data) => {
-          if (!isMounted || !data.tag) return;
-          updateExtraDetails({
-            tags: [data.tag.name || itemName],
-            bio: data.tag.wiki?.summary ? data.tag.wiki.summary.replace(/<a\b[^>]*>(.*?)<\/a>/gi, "").trim() : null,
-          });
-        })
-        .catch((err) => console.error("Error fetching tag info:", err));
-    // Last.fm album details include tags, play counts, description, and tracks.
+      const genreDescription =
+        musicGenreDescriptions[normalizeMusicName(itemName)];
+      if (genreDescription) {
+        updateExtraDetails({ bio: genreDescription });
+      } else {
+        const genreAlias = {
+          rb: "Rhythm and blues",
+        }[normalizeMusicName(itemName)];
+        const wikiGenreName = genreAlias || itemName;
+        withLoggedFallback(
+          fetchWikipediaSummary(
+            genreAlias ? wikiGenreName : `${wikiGenreName} music`,
+            wikiGenreName,
+          ),
+          "Error fetching genre description:",
+          {},
+        ).then((details) => updateExtraDetails(details));
+      }
+    // iTunes supplies album metadata; Wikipedia supplies a linked description.
     } else if (resolvedType === "album" || resolvedType === "music") {
       const creatorName = item.creator || item.artist || item.subtitle || "";
-      fetch(`https://ws.audioscrobbler.com/2.0/?method=album.getinfo&artist=${encodeURIComponent(creatorName)}&album=${encodeURIComponent(itemName)}&api_key=${LASTFM_API_KEY}&format=json`)
-        .then((res) => res.json())
-        .then((data) => {
-          if (!isMounted || !data.album) return;
-          const album = data.album;
-          const rawTracks = Array.isArray(album.tracks?.track) ? album.tracks.track : album.tracks?.track ? [album.tracks.track] : [];
-          const totalSeconds = rawTracks.reduce((acc, t) => acc + (Number(t.duration) || 0), 0);
-
-          updateExtraDetails({
-            tags: (album.tags?.tag || []).map((t) => (typeof t === "string" ? t : t.name)),
-            metricsCount: album.playcount ? `${Number(album.playcount).toLocaleString()} scrobbles` : null,
-            bio: album.wiki?.summary ? album.wiki.summary.replace(/<a\b[^>]*>(.*?)<\/a>/gi, "").trim() : null,
-            itemCount: rawTracks.length ? `${rawTracks.length} tracks` : null,
-            length: formatDuration(totalSeconds),
-          });
-        })
-        .catch((err) => console.error("Error fetching album info:", err));
-    // Artist cards combine Last.fm biographies/lists with Spotify artwork and links.
-    } else if (resolvedType === "artist") {
-      const encodedName = encodeURIComponent(itemName);
-      const artistReq = (method, limit = null) =>
-        fetch(`https://ws.audioscrobbler.com/2.0/?method=${method}&artist=${encodedName}&api_key=${LASTFM_API_KEY}&format=json${limit ? `&limit=${limit}` : ""}`).then((res) => res.json());
-
-      Promise.all([artistReq("artist.getinfo"), artistReq("artist.gettoptracks", 5), artistReq("artist.gettopalbums", 5), getSpotifyAccessToken()])
-        .then(async ([infoData, tracksData, albumsData, spotifyToken]) => {
-          if (!isMounted || !infoData.artist) return;
-          const artist = infoData.artist;
-
-          const topTracks = await Promise.all(
-            (tracksData.toptracks?.track || []).slice(0, 5).map(async (track) => {
-              const spotifyItem = await searchSpotifyItem("track", track.name, itemName, spotifyToken);
-              return {
-                name: track.name,
-                imageUrl: spotifyItem.imageUrl || getLastFmCover(track.image || track.album?.image),
-                spotifyUrl: spotifyItem.url,
-              };
-            })
+      const searchTerm = `${creatorName} ${itemName}`.trim();
+      Promise.all([
+        withLoggedFallback(
+          searchItunes("album", searchTerm),
+          "Error fetching album metadata:",
+          [],
+        ),
+        withLoggedFallback(
+          fetchWikipediaSummary(searchTerm, itemName, creatorName),
+          "Error fetching album description:",
+          {},
+        ),
+      ]).then(async ([albums, wikiDetails]) => {
+        if (!isMounted) return;
+        const normalizedTitle = normalizeMusicName(itemName);
+        const normalizedArtist = normalizeMusicName(creatorName);
+        const album = albums.find((candidate) => {
+          const candidateTitle = normalizeMusicName(candidate.collectionName);
+          const titleMatches =
+            candidateTitle === normalizedTitle ||
+            candidateTitle.startsWith(normalizedTitle) ||
+            normalizedTitle.startsWith(candidateTitle);
+          return (
+            titleMatches &&
+            (!normalizedArtist ||
+              matchesArtist(candidate.artistName, creatorName))
           );
+        });
+        let spotifyToken = null;
+        let spotifyAlbum = null;
+        let spotifyLookupAttempted = false;
+        if (
+          !album?.collectionId ||
+          !album?.trackCount ||
+          !album?.primaryGenreName
+        ) {
+          spotifyToken = await withLoggedFallback(
+            getSpotifyAccessToken(),
+            "Error fetching Spotify access token:",
+            null,
+          );
+          if (spotifyToken) {
+            spotifyLookupAttempted = true;
+            spotifyAlbum = await withLoggedFallback(
+              searchSpotifyItem("album", itemName, creatorName, spotifyToken),
+              "Error fetching Spotify album metadata:",
+              {},
+            );
+          }
+        }
+        const itunesTracks = album?.collectionId
+          ? await withLoggedFallback(
+              lookupItunes(album.collectionId, "song", { limit: 200 }),
+              "Error fetching album tracklist from iTunes:",
+              [],
+            )
+          : [];
+        let tracklist = itunesTracks
+          .filter((track) => track.wrapperType === "track")
+          .map((track) => getAlbumTrack(track, creatorName));
+        if (!tracklist.length) {
+          if (!spotifyToken) {
+            spotifyToken = await withLoggedFallback(
+              getSpotifyAccessToken(),
+              "Error fetching Spotify access token:",
+              null,
+            );
+          }
+          if (spotifyToken && !spotifyLookupAttempted) {
+            spotifyLookupAttempted = true;
+            spotifyAlbum = await withLoggedFallback(
+              searchSpotifyItem("album", itemName, creatorName, spotifyToken),
+              "Error fetching Spotify album metadata:",
+              {},
+            );
+          }
+          if (spotifyToken && spotifyAlbum?.albumId) {
+            const spotifyTracks = await withLoggedFallback(
+              fetchSpotifyAlbumTracks(spotifyAlbum.albumId, spotifyToken),
+              "Error fetching album tracklist from Spotify:",
+              [],
+            );
+            tracklist = spotifyTracks.map((track) =>
+              getAlbumTrack(track, creatorName),
+            );
+          }
+        }
+        let artistRecord = null;
+        if (
+          creatorName &&
+          !album?.primaryGenreName &&
+          !spotifyAlbum?.genres?.length
+        ) {
+          const artists = await withLoggedFallback(
+            searchItunes("musicArtist", creatorName),
+            "Error fetching iTunes artist genre:",
+            [],
+          );
+          artistRecord = artists.find((candidate) =>
+            matchesArtist(candidate.artistName, creatorName),
+          );
+        }
+        const itemGenres =
+          item.genres?.length > 0
+            ? item.genres
+            : item.tags?.length > 0
+              ? item.tags
+              : item.primaryGenreName
+                ? [item.primaryGenreName]
+                : [];
+        const trackCount =
+          Number(album?.trackCount) ||
+          spotifyAlbum?.trackCount ||
+          Number(item.trackCount) ||
+          null;
+        const genres = album?.primaryGenreName
+          ? [album.primaryGenreName]
+          : spotifyAlbum?.genres?.length > 0
+            ? spotifyAlbum.genres
+            : artistRecord?.primaryGenreName
+              ? [artistRecord.primaryGenreName]
+              : itemGenres;
 
-          // Keep only Spotify-confirmed multi-track releases in the album list.
-          const topAlbums = await Promise.all(
-            (albumsData.topalbums?.album || []).slice(0, 5).map(async (album) => {
-              const spotifyItem = await searchSpotifyItem("album", album.name, itemName, spotifyToken);
-              if (!spotifyItem.matched) return null;
-              return {
-                name: album.name,
-                imageUrl: spotifyItem.imageUrl || getLastFmCover(album.image),
-                spotifyUrl: spotifyItem.url,
-              };
-            })
-          ).then((albums) => albums.filter(Boolean));
-
-          updateExtraDetails({
-            tags: (artist.tags?.tag || artist.toptags?.tag || []).map((t) => (typeof t === "string" ? t : t.name)),
-            followers: artist.stats?.listeners ? `${Number(artist.stats.listeners).toLocaleString()} listeners` : null,
-            bio: artist.bio?.summary ? artist.bio.summary.replace(/<a\b[^>]*>(.*?)<\/a>/gi, "").trim() : null,
-            topTracks,
-            topAlbums,
+        updateExtraDetails({
+          tags: genres,
+          releaseDate:
+            album?.releaseDate?.slice(0, 10) ||
+            spotifyAlbum?.releaseDate ||
+            item.releaseDate ||
+            null,
+          itemCount: trackCount
+            ? `${trackCount} tracks`
+            : item.itemCount || null,
+          tracklist,
+          ...wikiDetails,
+        });
+      });
+    // iTunes supplies artist genres and popular tracks/albums; Wikipedia supplies the bio.
+    } else if (resolvedType === "artist") {
+      Promise.all([
+        withLoggedFallback(
+          searchItunes("musicArtist", itemName),
+          "Error fetching artist metadata:",
+          [],
+        ),
+        withLoggedFallback(
+          fetchWikipediaSummary(itemName, itemName),
+          "Error fetching artist description:",
+          {},
+        ),
+      ]).then(async ([artists, wikiDetails]) => {
+        if (!isMounted) return;
+        const artist =
+          artists.find((candidate) =>
+            matchesArtist(candidate.artistName, itemName),
+          ) || artists[0];
+        const [artistSongs, artistAlbums] = await Promise.all([
+          artist?.artistId
+            ? withLoggedFallback(
+                lookupItunes(artist.artistId, "song", { limit: 200 }),
+                "Error looking up artist tracks:",
+                [],
+              )
+            : Promise.resolve([]),
+          artist?.artistId
+            ? withLoggedFallback(
+                lookupItunes(artist.artistId, "album", { limit: 200 }),
+                "Error looking up artist albums:",
+                [],
+              )
+            : Promise.resolve([]),
+        ]);
+        const listedSongs = artistSongs.filter(
+          (track) => track.wrapperType === "track",
+        );
+        const listedAlbums = artistAlbums.filter(
+          (album) => album.wrapperType === "collection",
+        );
+        const [searchedSongs, searchedAlbums] =
+          listedSongs.length && listedAlbums.length
+            ? [[], []]
+            : await Promise.all([
+                listedSongs.length
+                  ? Promise.resolve([])
+                  : withLoggedFallback(
+                      searchItunes("song", itemName, "artistTerm"),
+                      "Error fetching artist tracks:",
+                      [],
+                    ),
+                listedAlbums.length
+                  ? Promise.resolve([])
+                  : withLoggedFallback(
+                      searchItunes("album", itemName, "artistTerm"),
+                      "Error fetching artist albums:",
+                      [],
+                    ),
+              ]);
+        const songs = listedSongs.length
+          ? listedSongs
+          : searchedSongs.filter((track) =>
+              matchesArtistCredit(track.artistName, itemName),
+            );
+        const albums = listedAlbums.length
+          ? listedAlbums
+          : searchedAlbums.filter((album) =>
+              matchesArtistCredit(album.artistName, itemName),
+            );
+        const seenTracks = new Set();
+        const topTracks = songs
+          .filter((track) =>
+            matchesArtistCredit(track.artistName, itemName),
+          )
+          .filter((track) => !isNonStandardAlbumTitle(track.collectionName))
+          .filter((track) => {
+            const key = normalizeMusicName(track.trackName);
+            if (seenTracks.has(key)) return false;
+            seenTracks.add(key);
+            return true;
+          })
+          .slice(0, 5)
+          .map((track) => ({
+            name: track.trackName,
+            imageUrl: track.artworkUrl100 || "",
+            externalUrl: track.trackViewUrl,
+          }));
+        const uniqueAlbums = new Map();
+        albums
+          .filter(
+            (album) =>
+              matchesArtistCredit(album.artistName, itemName) &&
+              Number(album.trackCount) > 1 &&
+              !isNonStandardAlbumTitle(album.collectionName),
+          )
+          .forEach((album) => {
+            const baseTitle = getAlbumEditionBaseTitle(album.collectionName);
+            const key = normalizeMusicName(baseTitle);
+            const previous = uniqueAlbums.get(key);
+            const isStandardEdition =
+              normalizeMusicName(album.collectionName) ===
+              normalizeMusicName(baseTitle);
+            const previousIsStandardEdition =
+              previous &&
+              normalizeMusicName(previous.collectionName) ===
+                normalizeMusicName(
+                  getAlbumEditionBaseTitle(previous.collectionName),
+                );
+            if (!previous || (isStandardEdition && !previousIsStandardEdition)) {
+              uniqueAlbums.set(key, album);
+            }
           });
-        })
-        .catch((err) => console.error("Error fetching artist info:", err));
+        const topAlbums = [...uniqueAlbums.values()]
+          .slice(0, 5)
+          .map((album) => ({
+            name: album.collectionName,
+            imageUrl: album.artworkUrl100 || "",
+            externalUrl: album.collectionViewUrl,
+          }));
+
+        updateExtraDetails({
+          tags: artist?.primaryGenreName ? [artist.primaryGenreName] : [],
+          topTracks,
+          topAlbums,
+          ...wikiDetails,
+        });
+      });
     }
 
     return () => {
@@ -171,12 +476,15 @@ export function useItemDetails(item) {
     followers: currentExtraDetails?.followers || item.followers,
     metricsCount: currentExtraDetails?.metricsCount || item.metricsCount,
     bio: currentExtraDetails?.bio || item.summary || item.description || item.bio,
+    bioSourceUrl: currentExtraDetails?.bioSourceUrl || item.bioSourceUrl,
     topTracks: currentExtraDetails?.topTracks || [],
     topAlbums: currentExtraDetails?.topAlbums || [],
     seriesGames: currentExtraDetails?.seriesGames || [],
     exclusiveGames: currentExtraDetails?.exclusiveGames || [],
     itemCount: currentExtraDetails?.itemCount || item.itemCount,
+    tracklist: currentExtraDetails?.tracklist || [],
     length: currentExtraDetails?.length || item.length,
+    releaseDate: currentExtraDetails?.releaseDate || item.releaseDate,
     developers: currentExtraDetails?.developers || item.developers || item.developer,
     rating: currentExtraDetails?.userRating || item.rating,
     esrbRating: currentExtraDetails?.esrbRating || item.esrbRating,

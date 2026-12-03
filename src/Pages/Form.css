@@ -11,15 +11,15 @@ input[type="radio"] {
   border-radius: 10px;
   background-color: white;
   color: black;
-  font-family: "Silkscreen", sans-serif;
+  font-family: silkscreen, serif;
   text-align: center;
 }
 
 .f-title {
   margin: 0 0 12px;
   color: black;
-  font-family: "Righteous", cursive, sans-serif;
   font-size: clamp(2.25rem, 7vw, 3.75rem);
+  font-family: righteous;
 }
 
 .mainCategorySelection,
@@ -228,6 +228,7 @@ input[type="radio"] {
   overflow: hidden;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
+  line-clamp: 2;
   font-family: "Roboto", sans-serif;
   font-size: 0.6875rem;
   line-height: 1.3;
@@ -335,5 +336,12 @@ input[type="radio"] {
 
   .mainCategorySelection {
     gap: 4px 16px;
+  }
+}
+
+@media (orientation: portrait) and (min-width: 481px) {
+  /* Narrow portrait tablet layouts so the form panel stays vertically oriented. */
+  .formPage {
+    width: min(calc(100% - 32px), 620px);
   }
 }

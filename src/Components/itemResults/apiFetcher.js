@@ -1,6 +1,6 @@
 import {
   fetchMoreAlbumResults,
-  fetchLastfmResults,
+  fetchMusicResults,
   fetchMoreGenreResults,
   fetchMusicSuggestions,
   getAccessToken,
@@ -37,7 +37,7 @@ export async function fetchSearchSuggestions(type, query) {
 export async function fetchResultsByCategory(searchData) {
   switch (searchData.category) {
     case "Music":
-      return await fetchLastfmResults(searchData);
+      return await fetchMusicResults(searchData);
     case "Games":
       return await fetchGameResults(searchData);
     default:

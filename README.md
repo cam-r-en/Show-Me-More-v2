@@ -24,17 +24,13 @@ The idea of this project spawned from a college course that taught the fundament
     - Music components are properly implemented, but games still need to be worked on
     - Due to API restrictions certain content cannot be displayed properly 
 ### APIs
-_1. Last.fm_
-  - The foundation for all music content discovered on the site
-  - Grabs all appropriate details including:
-      - Names/Titles
-      - Genres
-      - Album Durations
-      - Overviews
-      - etc.
+_1. iTunes Search & Wikipedia_
+  - Provide music catalog search, genres, album artwork, and descriptions without an API key
+  - Artist and album recommendations are based on shared genres, not Last.fm similarity scores
 
-_2. Spotify & Deezer_
-  - Fallback for grabbing artists' images (since Last.fm restricted that feature)
+_2. Spotify_
+  - Optional fallback for artist images
+  - The browser-based client-credentials flow needs a secure backend or Authorization Code with PKCE before public deployment
 
 _3. RAWG_
   - The foundation for all gaming content discovered on the site
@@ -56,10 +52,6 @@ _3. RAWG_
 - [ ] Proper backend so music images can properly appear
 - [ ] Fix video playback of framerate drops
 
-## Quick Note:
-- Music media (images specifically), don't appear because of restrictions from Spotify and Last.fm API
-      - All other features work as intended
-
 # React + Vite
 
 ## GitHub Pages
@@ -68,10 +60,9 @@ The site deploys to GitHub Pages when changes are pushed to `main` using
 `.github/workflows/deploy.yml`. In the repository settings, select **Settings >
 Pages > Build and deployment > GitHub Actions** as the Pages source.
 
-Add repository Actions variables named `VITE_LASTFM_API_KEY` and
-`VITE_RAWG_API_KEY` so Last.fm and RAWG features are configured in the Pages
-build. These browser API keys are visible to site visitors; do not use this
-mechanism for confidential credentials.
+Add the repository Actions variable `VITE_RAWG_API_KEY` to configure the
+games feature in the Pages build. Music search uses public iTunes and Wikipedia
+endpoints and does not require a Last.fm API key.
 
 GitHub Pages serves static files and cannot protect the Spotify client secret.
 The Spotify client-credentials flow currently used by the app needs a secure

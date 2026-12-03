@@ -1,7 +1,10 @@
 import { PLATFORM_IDS } from "./itemResults/platformIds.js";
 import { FALLBACK_GAME_IMAGE } from "./itemResults/gameResults.js";
+import {
+  searchItunes,
+  searchSpotifyItem,
+} from "./fullCard/mediaAPI.js";
 
-const LASTFM_API_KEY = import.meta.env.VITE_LASTFM_API_KEY;
 const RAWG_API_KEY = import.meta.env.VITE_RAWG_API_KEY;
 const SPOTIFY_CLIENT_ID = import.meta.env.VITE_SPOTIFY_CLIENT_ID;
 const SPOTIFY_CLIENT_SECRET = import.meta.env.VITE_SPOTIFY_CLIENT_SECRET;
@@ -51,7 +54,7 @@ export const customImages = {
       "https://media.cnn.com/api/v1/images/stellar/prod/171026154128-super-mario-pic-1.jpg?q=w_1600,h_1600,x_0,y_0,c_fill",
   },
 };
-// Shared by artist cards and autocomplete when Last.fm and Spotify have no artwork.
+// Shared by artist cards and autocomplete when providers have no artwork.
 export const FALLBACK_ARTIST_IMAGE = publicAssetUrl(
   "imgs/Default [Artists].png",
 );
@@ -73,11 +76,78 @@ export function formatGenreName(str) {
     .join("-");
 }
 export function formatArtistDisplayName(name) {
-  if (name?.trim().toLowerCase() === "travi$ scott") return "Travis Scott";
+  const artistAliases = {
+    traviscott: "Travis Scott",
+    jacqueswebsterii: "Travis Scott",
+    jacquesbermonwebsterii: "Travis Scott",
+    aubreygraham: "Drake",
+    aubreydrakegraham: "Drake",
+  };
+  const normalizedName = name?.toLowerCase().replace(/[^a-z0-9]/g, "");
+  if (normalizedName && artistAliases[normalizedName]) {
+    return artistAliases[normalizedName];
+  }
   return name;
 }
 function normalizeArtistName(name) {
-  return name.toLowerCase().replace(/[^a-z0-9]/g, "");
+  return name?.toLowerCase().replace(/[^a-z0-9]/g, "") || "";
+}
+
+const spotifyArtistIdentityCache = new Map();
+const wikidataArtistIdentityCache = new Map();
+
+export async function resolveWikidataArtistIdentity(artistName) {
+  if (!artistName) return null;
+
+  const cacheKey = normalizeArtistName(artistName);
+  if (!wikidataArtistIdentityCache.has(cacheKey)) {
+    const request = (async () => {
+      try {
+        const params = new URLSearchParams({
+          action: "wbsearchentities",
+          search: artistName,
+          language: "en",
+          format: "json",
+          limit: "5",
+          origin: "*",
+        });
+        const response = await fetch(
+          `https://www.wikidata.org/w/api.php?${params.toString()}`,
+        );
+        if (!response.ok) {
+          wikidataArtistIdentityCache.delete(cacheKey);
+          console.warn(
+            `Wikidata artist identity search failed for "${artistName}": ${response.status}`,
+          );
+          return null;
+        }
+
+        const results = (await response.json()).search || [];
+        const aliasMatch = results.find(
+          (result) =>
+            result.match?.type === "alias" &&
+            normalizeArtistName(result.match.text) === cacheKey &&
+            normalizeArtistName(result.label) !== cacheKey &&
+            /\b(rapper|singer|musician|record producer|songwriter|composer|vocalist|band|disc jockey|dj)\b/i.test(
+              result.description || "",
+            ),
+        );
+        return aliasMatch
+          ? { id: aliasMatch.id, name: aliasMatch.label }
+          : null;
+      } catch (error) {
+        wikidataArtistIdentityCache.delete(cacheKey);
+        console.warn(
+          `Wikidata artist identity search failed for "${artistName}":`,
+          error,
+        );
+        return null;
+      }
+    })();
+    wikidataArtistIdentityCache.set(cacheKey, request);
+  }
+
+  return wikidataArtistIdentityCache.get(cacheKey);
 }
 
 // Get Spotify Token
@@ -100,26 +170,56 @@ export async function getSpotifyAccessToken() {
   }
 }
 
-// Fetch Spotify Artist Image
-async function fetchSpotifyArtistImage(artistName, token) {
-  if (!token) return null;
-  try {
-    const res = await fetch(
-      `https://api.spotify.com/v1/search?q=${encodeURIComponent(artistName)}&type=artist&limit=10`,
-      {
-        headers: { Authorization: `Bearer ${token}` },
-      },
-    );
-    const data = await res.json();
-    const normalizedName = normalizeArtistName(artistName);
-    const artist = data.artists?.items?.find(
-      (candidate) => normalizeArtistName(candidate.name) === normalizedName,
-    );
-    return artist?.images?.[0]?.url || null;
-  } catch {
-    return null;
+export async function resolveSpotifyArtistIdentity(artistName, token) {
+  if (!artistName || !token) return null;
+
+  const cacheKey = normalizeArtistName(artistName);
+  if (!spotifyArtistIdentityCache.has(cacheKey)) {
+    const request = (async () => {
+      try {
+        const params = new URLSearchParams({
+          q: artistName,
+          type: "artist",
+          limit: "10",
+        });
+        const response = await fetch(
+          `https://api.spotify.com/v1/search?${params.toString()}`,
+          { headers: { Authorization: `Bearer ${token}` } },
+        );
+        if (!response.ok) {
+          spotifyArtistIdentityCache.delete(cacheKey);
+          console.warn(
+            `Spotify artist identity search failed for "${artistName}": ${response.status}`,
+          );
+          return null;
+        }
+
+        const candidates = (await response.json()).artists?.items || [];
+        const normalizedName = normalizeArtistName(artistName);
+        const exactCandidate = candidates.find(
+          (candidate) => normalizeArtistName(candidate.name) === normalizedName,
+        );
+        if (!exactCandidate) return null;
+        return {
+          id: exactCandidate.id,
+          name: exactCandidate.name,
+          imageUrl: exactCandidate.images?.[0]?.url || "",
+        };
+      } catch (error) {
+        spotifyArtistIdentityCache.delete(cacheKey);
+        console.warn(
+          `Spotify artist identity search failed for "${artistName}":`,
+          error,
+        );
+        return null;
+      }
+    })();
+    spotifyArtistIdentityCache.set(cacheKey, request);
   }
+
+  return spotifyArtistIdentityCache.get(cacheKey);
 }
+
 // Master Artist Image Resolver
 export async function resolveArtistImage(artistName, spotifyToken) {
   if (!artistName) return FALLBACK_ARTIST_IMAGE;
@@ -127,28 +227,13 @@ export async function resolveArtistImage(artistName, spotifyToken) {
   const custom = getCustomImage(artistName, "music");
   if (custom) return custom;
 
-  const spotifyImg = await fetchSpotifyArtistImage(artistName, spotifyToken);
-  if (spotifyImg) return spotifyImg;
+  const spotifyArtist = await resolveSpotifyArtistIdentity(
+    artistName,
+    spotifyToken,
+  );
+  if (spotifyArtist?.imageUrl) return spotifyArtist.imageUrl;
 
   return FALLBACK_ARTIST_IMAGE;
-}
-
-function getBestImage(images, fallbackUrl = "") {
-  if (!Array.isArray(images)) return fallbackUrl;
-  const found =
-    images.find((img) => img.size === "extralarge")?.["#text"] ||
-    images.find((img) => img.size === "mega")?.["#text"] ||
-    images.find((img) => img.size === "large")?.["#text"] ||
-    images.find((img) => img.size === "medium")?.["#text"];
-
-  if (
-    found &&
-    found.trim() !== "" &&
-    !found.includes("2a96cbd8b46e442fc41c2b86b821562f")
-  ) {
-    return found;
-  }
-  return fallbackUrl;
 }
 
 function createHomeItem(
@@ -179,7 +264,7 @@ function createHomeItem(
   };
 }
 
-// Build the home-page categories from Last.fm and RAWG, applying shared image fallbacks.
+// Build the home-page categories from iTunes and RAWG, applying shared image fallbacks.
 export async function fetchHomeContent() {
   const spotifyToken = await getSpotifyAccessToken();
 
@@ -255,85 +340,135 @@ export async function fetchHomeContent() {
   ];
 
   const [genresData, artistsData, albumsData] = await Promise.all([
-    Promise.all(
-      chosenGenres.map(async (genre) => {
-        const tagRes = await fetch(
-          `https://ws.audioscrobbler.com/2.0/?method=tag.getinfo&tag=${encodeURIComponent(genre)}&api_key=${LASTFM_API_KEY}&format=json`,
-        ).then((r) => r.json());
-        const tag = tagRes.tag || {};
-        const formattedName = formatGenreName(genre);
-        const customImg = getCustomImage(formattedName, "music");
+    Promise.all(chosenGenres.map(async (genre) => {
+      const formattedName = formatGenreName(genre);
+      const customImg = getCustomImage(formattedName, "music");
 
-        return createHomeItem(
-          tag.name || genre,
-          formattedName,
-          "genre",
-          customImg,
-          FALLBACK_ALBUM_IMAGE,
-          {
-            summary: tag.wiki?.summary || "",
-            url: tag.url || "",
-          },
-        );
-      }),
-    ),
+      return createHomeItem(
+        genre,
+        formattedName,
+        "genre",
+        customImg,
+        FALLBACK_ALBUM_IMAGE,
+        {},
+      );
+    })),
     Promise.all(
       chosenArtists.map(async (artistName) => {
-        const [lastFmRes, resolvedImg] = await Promise.all([
-          fetch(
-            `https://ws.audioscrobbler.com/2.0/?method=artist.getinfo&artist=${encodeURIComponent(artistName)}&api_key=${LASTFM_API_KEY}&format=json`,
-          ).then((r) => r.json()),
-          resolveArtistImage(artistName, spotifyToken),
-        ]);
-        const artist = lastFmRes.artist || {};
-        const artistImage = getBestImage(artist.image, resolvedImg);
-        const displayName = formatArtistDisplayName(artist.name || artistName);
+        const { items } = await searchItunes("musicArtist", artistName, {
+          limit: 50,
+        });
+        const artist =
+          items.find(
+            (item) =>
+              normalizeArtistName(item.artistName) ===
+              normalizeArtistName(artistName),
+          ) || items[0];
+        const resolvedImg = await resolveArtistImage(artistName, spotifyToken);
+        const displayName = formatArtistDisplayName(
+          artist?.artistName || artistName,
+        );
+        const artistImage = resolvedImg;
 
         return createHomeItem(
-          artist.mbid || artist.name || artistName,
+          artist?.artistId || artistName,
           displayName,
           "artist",
           artistImage,
           FALLBACK_ARTIST_IMAGE,
           {
-            listeners: artist.stats?.listeners
-              ? Number(artist.stats.listeners).toLocaleString()
-              : null,
-            playcount: artist.stats?.playcount
-              ? Number(artist.stats.playcount).toLocaleString()
-              : null,
-            externalUrl: artist.url || "",
-            bio: artist.bio?.summary || "",
+            artistId: artist?.artistId,
+            primaryGenreName: artist?.primaryGenreName || "",
+            genres: artist?.primaryGenreName ? [artist.primaryGenreName] : [],
+            externalUrl: artist?.artistLinkUrl || "",
           },
         );
       }),
     ),
     Promise.all(
       chosenAlbums.map(async ({ artist, album }) => {
-        const res = await fetch(
-          `https://ws.audioscrobbler.com/2.0/?method=album.getinfo&artist=${encodeURIComponent(artist)}&album=${encodeURIComponent(album)}&api_key=${LASTFM_API_KEY}&format=json`,
+        const { items } = await searchItunes("album", `${album} ${artist}`, {
+          limit: 50,
+        });
+        const exactMatches = items.filter(
+          (item) =>
+            normalizeArtistName(item.collectionName) ===
+              normalizeArtistName(album) &&
+            normalizeArtistName(item.artistName) ===
+              normalizeArtistName(artist),
         );
-        const data = await res.json();
-        const albumData = data.album || {};
-        const rawImg = getBestImage(albumData.image);
+        const albumData =
+          exactMatches.find((item) => item.artworkUrl100) ||
+          exactMatches[0] ||
+          items.find(
+            (item) =>
+              normalizeArtistName(item.collectionName) ===
+              normalizeArtistName(album),
+          );
+        const spotifyAlbum =
+          !albumData?.artworkUrl100 ||
+          !albumData?.trackCount ||
+          !albumData?.primaryGenreName
+            ? await searchSpotifyItem("album", album, artist, spotifyToken)
+            : null;
+        let artistGenre = "";
+        if (
+          !albumData?.primaryGenreName &&
+          !spotifyAlbum?.genres?.length
+        ) {
+          try {
+            const artistResults = await searchItunes("musicArtist", artist, {
+              limit: 50,
+            });
+            const artistRecord = artistResults.find(
+              (item) =>
+                normalizeArtistName(item.artistName) ===
+                normalizeArtistName(artist),
+            );
+            artistGenre = artistRecord?.primaryGenreName || "";
+          } catch (error) {
+            console.warn(`Could not load the genre for ${artist}:`, error);
+          }
+        }
+        const primaryGenreName =
+          albumData?.primaryGenreName ||
+          spotifyAlbum?.genres?.[0] ||
+          artistGenre;
+        const trackCount =
+          Number(albumData?.trackCount) || spotifyAlbum?.trackCount || null;
+        const rawImg =
+          albumData?.artworkUrl100?.replace(/\/\d+x\d+bb\./, "/600x600bb.") ||
+          spotifyAlbum?.imageUrl ||
+          "";
         const fallback = getCustomImage(album, "music") || FALLBACK_ALBUM_IMAGE;
 
         return createHomeItem(
-          albumData.mbid || `${album}-${artist}`,
-          albumData.name || album,
+          albumData?.collectionId || `${album}-${artist}`,
+          albumData?.collectionName || album,
           "album",
           rawImg,
           fallback,
           {
-            artist:
-              typeof albumData.artist === "string" ? albumData.artist : artist,
-            externalUrl: albumData.url || "",
-            playcount: albumData.playcount
-              ? Number(albumData.playcount).toLocaleString()
+            artist: albumData?.artistName || artist,
+            primaryGenreName,
+            genres: albumData?.primaryGenreName
+              ? [albumData.primaryGenreName]
+              : spotifyAlbum?.genres?.length
+                ? spotifyAlbum.genres
+                : artistGenre
+                  ? [artistGenre]
+                  : [],
+            trackCount,
+            itemCount: trackCount
+              ? `${trackCount} tracks`
               : null,
-            listeners: albumData.listeners
-              ? Number(albumData.listeners).toLocaleString()
-              : null,
+            releaseDate:
+              albumData?.releaseDate?.slice(0, 10) ||
+              spotifyAlbum?.releaseDate ||
+              null,
+            externalUrl:
+              albumData?.collectionViewUrl ||
+              (spotifyAlbum?.matched ? spotifyAlbum.url : ""),
           },
         );
       }),
