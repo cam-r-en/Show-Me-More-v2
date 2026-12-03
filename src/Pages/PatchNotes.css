@@ -1,0 +1,134 @@
+.patchNotesPage {
+  min-height: 100vh;
+  padding: 24px 20px 56px;
+  background:
+    radial-gradient(ellipse at top, rgba(20, 70, 35, 0.28), transparent 55%),
+    #080a08;
+  color: #f5f5f5;
+  font-family: "Roboto", sans-serif;
+}
+
+.patchNotesHeader,
+.patchNotesContent {
+  width: min(100%, 900px);
+  margin-inline: auto;
+}
+
+.patchNotesHeader {
+  position: relative;
+  padding: 24px 0 30px;
+  text-align: center;
+}
+
+.patchNotesBack {
+  position: absolute;
+  top: 0;
+  left: 0;
+  color: #9bd69e;
+  font-family: "Righteous", cursive, sans-serif;
+  text-decoration: none;
+}
+
+.patchNotesBack:hover,
+.patchNotesBack:focus-visible {
+  color: white;
+  text-decoration: underline;
+}
+
+.patchNotesEyebrow {
+  margin: 24px 0 4px;
+  color: #75c77b;
+  font-family: "Silkscreen", sans-serif;
+  font-size: 0.75rem;
+}
+
+.patchNotesHeader h1 {
+  margin: 0;
+  font-family: "Righteous", cursive, sans-serif;
+  font-size: clamp(2.5rem, 8vw, 4.5rem);
+}
+
+.patchNotesIntro {
+  max-width: 600px;
+  margin: 12px auto 0;
+  color: #c4c9c4;
+  line-height: 1.6;
+}
+
+.patchNotesContent {
+  display: grid;
+  gap: 18px;
+}
+
+.patchNotesSection {
+  padding: clamp(18px, 4vw, 28px);
+  border: 1px solid #285231;
+  border-radius: 12px;
+  background: rgba(17, 24, 18, 0.92);
+}
+
+.patchNotesSection h2 {
+  margin: 0 0 14px;
+  color: #9bd69e;
+  font-family: "Righteous", cursive, sans-serif;
+  font-size: clamp(1.35rem, 4vw, 1.75rem);
+}
+
+.patchNotesSection ul {
+  display: grid;
+  gap: 10px;
+  margin: 0;
+  padding-left: 22px;
+  color: #e0e5e0;
+  line-height: 1.6;
+}
+
+.patchNotesSection li::marker {
+  color: #69c36f;
+}
+
+.socialSection {
+  border-color: #2563eb;
+  background: rgba(15, 29, 55, 0.94);
+}
+
+.socialSection h2 {
+  color: #93c5fd;
+}
+
+.socialLinks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.socialLinks a {
+  padding: 9px 14px;
+  border: 1px solid #3b82f6;
+  border-radius: 999px;
+  color: white;
+  text-decoration: none;
+  transition:
+    background-color 0.2s ease,
+    border-color 0.2s ease;
+}
+
+.socialLinks a:hover,
+.socialLinks a:focus-visible {
+  border-color: #93c5fd;
+  background-color: #1e3a8a;
+}
+
+@media (max-width: 480px) {
+  .patchNotesPage {
+    padding: 18px 14px 36px;
+  }
+
+  .patchNotesHeader {
+    padding-top: 44px;
+  }
+
+  .patchNotesEyebrow {
+    margin-top: 14px;
+  }
+}

@@ -294,6 +294,12 @@ export default function Home() {
           ),
         )}
       </div>
+
+      <footer className="homeFooter">
+        <Link className="patchNotesButton" to="/patch-notes">
+          Patch Notes
+        </Link>
+      </footer>
     </div>
   );
 }

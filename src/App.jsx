@@ -12,6 +12,7 @@ import '@fontsource/silkscreen/700.css'; //Bold
 import Home from "./Pages/Home.jsx";
 import Form from "./Pages/Form.jsx";
 import Results from "./Pages/Results.jsx";
+import PatchNotes from "./Pages/PatchNotes.jsx";
 
 function App() {
   return (
@@ -19,6 +20,7 @@ function App() {
       <Route path="/" element={<Home />} />
       <Route path="/form" element={<Form />} />
       <Route path="/results" element={<Results />} />
+      <Route path="/patch-notes" element={<PatchNotes />} />
     </Routes>
   );
 }

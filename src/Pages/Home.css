@@ -55,6 +55,33 @@
   cursor: pointer;
 }
 
+.homeFooter {
+  display: flex;
+  justify-content: center;
+  border-top: 2px solid yellow;
+  padding-top: 20px;
+  margin-bottom: 0;
+}
+
+.patchNotesButton {
+  padding: 10px 16px;
+  border: 2px solid yellow;
+  border-radius: 6px;
+  background-color: #101014;
+  color: white;
+  font-family: "Righteous", cursive, sans-serif;
+  text-decoration: none;
+  transition:
+    background-color 0.2s ease,
+    color 0.2s ease;
+}
+
+.patchNotesButton:hover,
+.patchNotesButton:focus-visible {
+  background-color: yellow;
+  color: black;
+}
+
 .subtext {
   width: 100%;
   margin: 0;
