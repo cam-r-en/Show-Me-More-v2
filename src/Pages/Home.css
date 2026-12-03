@@ -12,14 +12,14 @@
   text-align: center;
 }
 
-/* Keep the animated divider in its own row so nearby cards cannot overlap it. */
+/* Keep the animated divider in its own row without exceeding the page width. */
 .smm-divider-container {
   display: flex;
-  width: 100vw;
+  width: 100%;
   height: 32px;
   justify-content: center;
   align-items: center;
-  margin: 16px calc(50% - 50vw) 36px;
+  margin: 16px 0 36px;
   overflow: hidden;
   border-top: 1px solid white;
   border-bottom: 1px solid white;
