@@ -41,6 +41,7 @@ const patchNoteSections = [
       "Improved home-page genre descriptions, including broader Alternative and dedicated Metal descriptions.",
       "Added a looping search-loading animation and clearer, site-styled API errors with recovery steps and retry actions.",
       "Improved muted inline video playback on mobile Safari and kept the home-page background and intro videos synchronized during playback and buffering.",
+      "Reduced mobile media load by using one intro-video decoder on narrow screens and deferring offscreen artwork images.",
       "Fixed horizontal overflow on the home page and added the custom site icon.",
     ],
   },

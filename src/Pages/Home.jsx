@@ -227,6 +227,8 @@ function CategoryBlock({ mainCategory, subcategories, customImages }) {
                       src={getItemImage(item, customImages)}
                       alt={item.name}
                       className={`cardImage${item.type === "artist" ? " artistImage" : ""}`}
+                      loading="lazy"
+                      decoding="async"
                       onError={(event) => {
                         event.currentTarget.onerror = null;
                         event.currentTarget.src = getFallbackItemImage(item);
@@ -269,6 +271,9 @@ function CategoryBlock({ mainCategory, subcategories, customImages }) {
 export default function Home() {
   const backgroundVideoRef = useRef(null);
   const introVideoRef = useRef(null);
+  const [isCompactViewport, setIsCompactViewport] = useState(
+    () => window.matchMedia("(max-width: 800px)").matches,
+  );
 
   // State storing multi-domain content categories (music, games, etc.)
   const [category, setCategory] = useState({
@@ -281,6 +286,26 @@ export default function Home() {
     fetchHomeContent()
       .then((data) => setCategory(data))
       .catch((err) => console.error("Fetch error:", err));
+  }, []);
+
+  useEffect(() => {
+    const mediaQuery = window.matchMedia("(max-width: 800px)");
+    const updateViewport = (event) => setIsCompactViewport(event.matches);
+    const supportsModernListeners =
+      typeof mediaQuery.addEventListener === "function";
+    if (supportsModernListeners) {
+      mediaQuery.addEventListener("change", updateViewport);
+    } else {
+      mediaQuery.addListener(updateViewport);
+    }
+
+    return () => {
+      if (supportsModernListeners) {
+        mediaQuery.removeEventListener("change", updateViewport);
+      } else {
+        mediaQuery.removeListener(updateViewport);
+      }
+    };
   }, []);
 
   useEffect(() => {
@@ -307,7 +332,9 @@ export default function Home() {
         if (!introVideo.paused) introVideo.pause();
       } else if (introVideo.paused && introVideo.readyState >= 2) {
         introVideo.play().catch((error) => {
-          console.warn("Could not keep the intro video in sync:", error);
+          if (error.name !== "AbortError") {
+            console.warn("Could not keep the intro video in sync:", error);
+          }
         });
       }
     };
@@ -353,7 +380,7 @@ export default function Home() {
       );
       backgroundVideo.removeEventListener("playing", resumeIntroWithBackground);
     };
-  }, []);
+  }, [isCompactViewport]);
 
   return (
     <div className="homePage">
@@ -398,21 +425,23 @@ export default function Home() {
             Build your search <span aria-hidden="true">{"->"}</span>
           </Link>
         </div>
-        <div className="introVideoFrame">
-          <video
-            ref={introVideoRef}
-            className="introVideo"
-            autoPlay
-            loop
-            muted
-            playsInline
-          >
-            <source
-              src={`${import.meta.env.BASE_URL}imgs/SMM.mov`}
-              type="video/mp4"
-            />
-          </video>
-        </div>
+        {!isCompactViewport && (
+          <div className="introVideoFrame">
+            <video
+              ref={introVideoRef}
+              className="introVideo"
+              autoPlay
+              loop
+              muted
+              playsInline
+            >
+              <source
+                src={`${import.meta.env.BASE_URL}imgs/SMM.mov`}
+                type="video/mp4"
+              />
+            </video>
+          </div>
+        )}
       </div>
 
       <div className="homeExploreIntro">

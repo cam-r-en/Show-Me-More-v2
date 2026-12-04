@@ -591,6 +591,10 @@
 }
 
 @media (max-width: 800px) {
+  .bg-video {
+    filter: brightness(0.58);
+  }
+
   .video-intro {
     min-height: 0;
     flex-direction: column;

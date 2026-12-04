@@ -283,6 +283,8 @@ export default function Results() {
                         <img
                           src={getResultImage(group.sourceItem)}
                           alt={group.sourceItem.title}
+                          loading="lazy"
+                          decoding="async"
                           className={
                             group.sourceItem.type === "artist"
                               ? "artistImage"
@@ -328,6 +330,8 @@ export default function Results() {
                       <img
                         src={getResultImage(item)}
                         alt={item.title}
+                        loading="lazy"
+                        decoding="async"
                         className={
                           item.type === "artist" ? "artistImage" : undefined
                         }
@@ -393,7 +397,12 @@ export default function Results() {
               style={{ cursor: "pointer" }}
             >
               {getResultImage(item) && (
-                <img src={getResultImage(item)} alt={item.title} />
+                <img
+                  src={getResultImage(item)}
+                  alt={item.title}
+                  loading="lazy"
+                  decoding="async"
+                />
               )}
               <h4>{item.title}</h4>
               {item.subtitle && (

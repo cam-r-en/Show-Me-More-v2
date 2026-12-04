@@ -67,6 +67,8 @@ export function FeaturedContent({ displayItem }) {
                       src={imageUrl || defaultSongCover}
                       alt={`${entry.name} cover`}
                       className={!imageUrl ? "modal-cover-placeholder" : ""}
+                      loading="lazy"
+                      decoding="async"
                     />
                   )}
                   {entry.spotifyUrl || entry.externalUrl ? (
