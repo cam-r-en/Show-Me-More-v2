@@ -1,5 +1,8 @@
 import { FALLBACK_GAME_IMAGE } from "../itemResults/gameResults.js";
 
+const FALLBACK_ALBUM_IMAGE = `${import.meta.env.BASE_URL}imgs/Default%20%5BAlbums%5D.png`;
+const FALLBACK_ARTIST_IMAGE = `${import.meta.env.BASE_URL}imgs/Default%20%5BArtists%5D.png`;
+
 // Ignore punctuation and letter case when comparing provider search results.
 export const normalizeMusicName = (name) =>
   name.toLowerCase().replace(/[^a-z0-9]/g, "");
@@ -42,23 +45,41 @@ export const splitArtistCredits = (artistCredit) =>
 // Separate a track title from any featured-artist text embedded in the title.
 export const parseTrackCredits = (trackName) => {
   const title = String(trackName || "");
-  const featureMatch =
-    title.match(
-      /(?:\(|\[)\s*(?:feat(?:uring)?|ft)\.?\s+([^)]+)(?:\)|\])/i,
-    ) || title.match(/\s+(?:feat(?:uring)?|ft)\.?\s+(.+)$/i);
-  const featuredArtists = featureMatch
-    ? splitArtistCredits(featureMatch[1].replace(/[.!?]+$/, ""))
+  const bracketedFeature =
+    title.match(/\(\s*(?:feat(?:uring)?|ft)\.?\s+([^)]+)\)/i) ||
+    title.match(/\[\s*(?:feat(?:uring)?|ft)\.?\s+([^\]]+)\]/i) ||
+    title.match(/\(\s*(?:with|w\/)\s+([^)]+)\)/i) ||
+    title.match(/\[\s*(?:with|w\/)\s+([^\]]+)\]/i);
+  const trailingFeature =
+    title.match(/\s+(?:feat(?:uring)?|ft)\.?\s+(.+)$/i) ||
+    title.match(/\s+w\/\s+(.+)$/i) ||
+    title.match(/\s+-\s+with\s+(.+)$/i) ||
+    title.match(/\s+with\s+([A-Z][\w'’&.-]*(?:\s+[\w'’&.-]+)*)$/);
+  const featureText = bracketedFeature?.[1] || trailingFeature?.[1];
+  const featuredArtists = featureText
+    ? splitArtistCredits(featureText.replace(/[.!?]+$/, ""))
     : [];
 
   return {
-    title: featureMatch ? title.replace(featureMatch[0], "").trim() : title,
+    title: bracketedFeature
+      ? title.replace(bracketedFeature[0], "").trim()
+      : trailingFeature
+        ? title.replace(trailingFeature[0], "").trim()
+        : title,
     featuredArtists,
   };
 };
 
+export const getFallbackItemImage = (item) => {
+  const type = (item?.type || item?.mediaType || "").toLowerCase();
+  if (type === "game") return FALLBACK_GAME_IMAGE;
+  if (type === "artist") return FALLBACK_ARTIST_IMAGE;
+  return FALLBACK_ALBUM_IMAGE;
+};
+
 // Support image fields used by the different APIs; games use the shared local fallback.
 export const getItemImage = (item, customImages = {}) => {
-  if (!item) return "default-image.jpg";
+  if (!item) return FALLBACK_ALBUM_IMAGE;
   return (
     customImages[item.name] ||
     item.imageUrl ||
@@ -69,7 +90,7 @@ export const getItemImage = (item, customImages = {}) => {
     item.images?.[0]?.url ||
     item.background_image ||
     item.image_background ||
-    (item.type === "game" ? FALLBACK_GAME_IMAGE : "default-image.jpg")
+    getFallbackItemImage(item)
   );
 };
 
@@ -204,8 +225,16 @@ export const getItemDetails = (item) => {
   }
   if (item.length) addDetail("Duration", item.length);
 
-  // A match score may also be present in subtitle; skip that fallback to avoid duplication.
-  if (item.subtitle && !item.matchScore && !seenLabels.has("creator") && !seenLabels.has("author") && !seenLabels.has("developer")) {
+  // Album subtitles can provide an artist name; artist subtitles are genre labels.
+  if (
+    item.type !== "artist" &&
+    item.subtitle &&
+    !item.matchScore &&
+    !seenLabels.has("creator") &&
+    !seenLabels.has("author") &&
+    !seenLabels.has("developer") &&
+    !seenLabels.has("artist")
+  ) {
     addDetail("Artist", item.subtitle);
   }
 

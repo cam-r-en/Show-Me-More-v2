@@ -210,7 +210,13 @@ export default function Form() {
 
   return (
     <div className="formPage">
-      <h2 className="f-title">Show Me...</h2>
+      <header className="formPageHeader">
+        <p className="formEyebrow">WE GOT RABBIT HOLES TO DIG</p>
+        <h2 className="f-title">Show Me...</h2>
+        <p className="formIntro">
+          What are you in the feels for today?
+        </p>
+      </header>
 
       <div className="form-container">
         {/* 1. Main Category Selection (e.g., Music, Games) */}
@@ -320,14 +326,13 @@ export default function Form() {
           <div className="subFieldSelection">
             {selectedSubFieldData.map((subfieldItem) => (
               <div key={subfieldItem.id} className="formField">
-                <p>
-                  <label htmlFor={subfieldItem.id}>
-                    {subfieldItem.label}
-                  </label>
-                </p>
+                <p id={`${subfieldItem.id}-label`}>{subfieldItem.label}</p>
 
                 {subfieldItem.type === "checkbox" && (
-                  <div>
+                  <div
+                    role="group"
+                    aria-labelledby={`${subfieldItem.id}-label`}
+                  >
                     {subfieldItem.options.map((option) => (
                       <label key={option}>
                         <input
@@ -352,6 +357,7 @@ export default function Form() {
                         type="text"
                         id={subfieldItem.id}
                         name={subfieldItem.id}
+                        aria-labelledby={`${subfieldItem.id}-label`}
                         value={textInput}
                         onChange={handleInputChange}
                         placeholder={subfieldItem.label}

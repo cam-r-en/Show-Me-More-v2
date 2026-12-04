@@ -376,6 +376,8 @@ export default function Results() {
           const itemName = selectedItem.name || selectedItem.title;
           if (!itemName) return;
 
+          setSelectedItem(null);
+
           if (
             location.state?.category === "Games" ||
             selectedItem.type === "game"

@@ -1,25 +1,49 @@
-input[type="radio"] {
-  -webkit-appearance: none;
-  appearance: none;
-  margin: 0;
-}
-
 .formPage {
-  width: min(100% - 32px, 960px);
-  margin: 24px auto 75px;
-  padding: clamp(16px, 4vw, 36px);
-  border-radius: 10px;
-  background-color: white;
-  color: black;
-  font-family: silkscreen, serif;
+  position: relative;
+  width: min(100% - 32px, 980px);
+  margin: 34px auto 72px;
+  padding: clamp(20px, 4vw, 42px);
+  border: 1px solid rgba(133, 190, 143, 0.3);
+  border-radius: 18px;
+  background:
+    radial-gradient(ellipse at 12% 0%, rgba(35, 100, 46, 0.2), transparent 42%),
+    linear-gradient(145deg, #121814, #090c0a 78%);
+  box-shadow: 0 22px 60px rgba(0, 0, 0, 0.28);
+  color: #f5f7f5;
+  font-family: "Silkscreen", serif;
   text-align: center;
 }
 
+.formPageHeader {
+  padding-bottom: 22px;
+}
+
+.formEyebrow {
+  margin: 0 0 8px;
+  color: #85d791;
+  font-family: "Silkscreen", sans-serif;
+  font-size: 0.68rem;
+  letter-spacing: 0.06em;
+}
+
 .f-title {
-  margin: 0 0 12px;
-  color: black;
-  font-size: clamp(2.25rem, 7vw, 3.75rem);
-  font-family: righteous;
+  margin: 0 0 8px;
+  color: white;
+  font-family: "Righteous", cursive, sans-serif;
+  font-size: clamp(2.5rem, 7vw, 4rem);
+}
+
+.formIntro {
+  margin: 0;
+  color: #aeb9af;
+  font-family: "Roboto", sans-serif;
+  font-size: 0.95rem;
+  line-height: 1.5;
+}
+
+.form-container {
+  padding-top: 8px;
+  border-top: 1px solid rgba(255, 255, 255, 0.13);
 }
 
 .mainCategorySelection,
@@ -27,73 +51,86 @@ input[type="radio"] {
   display: flex;
   flex-wrap: wrap;
   justify-content: center;
-  gap: 8px 24px;
-  padding: 12px 8px;
+  gap: 10px;
+  padding: 18px 0;
+  border: 0;
 }
 
 .mainCategorySelection {
-  border-top: 8px solid forestgreen;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.13);
 }
 
 .subCategorySelection {
   margin-top: 5px;
-  border-top: 2px solid forestgreen;
 }
 
 .mainCategorySelection label,
 .subCategorySelection label {
   display: flex;
-  align-items: center;
-  gap: 8px;
   max-width: 100%;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 10px 16px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 9px;
+  background: #141a16;
+  color: #e8eee9;
+  text-decoration: none;
   cursor: pointer;
+  transition:
+    background-color 0.2s ease,
+    border-color 0.2s ease,
+    color 0.2s ease;
 }
 
 .mainCategorySelection label {
-  font-size: clamp(1.75rem, 6vw, 3.125rem);
-  text-decoration: underline;
+  font-size: clamp(1.05rem, 3vw, 1.35rem);
 }
 
 .subCategorySelection label {
-  font-size: clamp(1.25rem, 4vw, 1.875rem);
+  font-size: clamp(0.9rem, 2.5vw, 1.05rem);
 }
 
 .mainCategorySelection label:hover,
 .subCategorySelection label:hover {
-  color: green;
-}
-
-.mainCategorySelection label input[type="radio"],
-.subCategorySelection label input[type="radio"] {
-  flex: 0 0 auto;
-  margin: 0;
-  accent-color: #0076ff;
+  border-color: #5da969;
+  background: #1b2b1f;
+  color: white;
 }
 
 .mainCategorySelection label:has(input[type="radio"]:checked),
 .subCategorySelection label:has(input[type="radio"]:checked) {
-  color: green;
-  font-weight: bold;
-}
-
-.subCategorySelection label:has(input[type="radio"]:checked) {
-  text-decoration: underline;
+  border-color: #69c779;
+  background: #183322;
+  color: #a7e4af;
+  box-shadow: 0 0 0 1px rgba(105, 199, 121, 0.16);
 }
 
 .fieldSelection,
 .subFieldSelection {
-  font-size: clamp(0.875rem, 2.5vw, 1.25rem);
+  display: grid;
+  gap: 12px;
+  padding-top: 8px;
+  color: #e8eee9;
+  font-family: "Roboto", sans-serif;
+  font-size: 1rem;
+}
+
+.fieldSelection .formField,
+.subFieldSelection .formField {
+  padding: 16px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 12px;
+  background: rgba(17, 23, 19, 0.86);
 }
 
 .fieldSelection p,
 .subFieldSelection p {
-  margin: 8px 0 4px;
-  color: darkred;
-  text-decoration: underline;
-}
-
-.subFieldSelection p {
-  color: red;
+  margin: 0 0 12px;
+  color: #9bd69e;
+  font-family: "Righteous", cursive, sans-serif;
+  font-size: 1.05rem;
 }
 
 .fieldSelection .formField > div,
@@ -101,34 +138,69 @@ input[type="radio"] {
   display: flex;
   flex-wrap: wrap;
   justify-content: center;
-  gap: 6px 16px;
+  gap: 8px;
 }
 
 .fieldSelection label,
 .subFieldSelection label {
   display: inline-flex;
+  max-width: 100%;
   align-items: center;
   justify-content: center;
   gap: 6px;
-  max-width: 100%;
+  padding: 7px 10px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 7px;
+  background: #151c17;
+  color: #dce5dd;
+  text-align: center;
   overflow-wrap: anywhere;
+  cursor: pointer;
+  transition:
+    border-color 0.2s ease,
+    background-color 0.2s ease;
 }
 
 .fieldSelection label:hover,
 .subFieldSelection label:hover {
-  color: red;
+  border-color: #4a9855;
+  background: #1a2c1e;
+  color: white;
+}
+
+.fieldSelection label:has(input:checked),
+.subFieldSelection label:has(input:checked) {
+  border-color: #5da969;
+  background: #173320;
+  color: #a7e4af;
+}
+
+input[type="radio"] {
+  width: 16px;
+  height: 16px;
+  flex: 0 0 16px;
+  margin: 0;
+  border: 2px solid #718176;
+  border-radius: 50%;
+  background: transparent;
+  appearance: none;
   cursor: pointer;
 }
 
-.fieldSelection label:has(input[type="radio"]:checked),
-.subFieldSelection label:has(input[type="radio"]:checked) {
-  color: darkred;
+input[type="radio"]:checked {
+  border-color: #77d486;
+  background: radial-gradient(circle, #77d486 0 45%, transparent 50%);
+}
+
+input[type="checkbox"] {
+  accent-color: #55b965;
 }
 
 .textInputField {
   display: flex;
-  justify-content: center;
+  flex-wrap: wrap;
   align-items: center;
+  justify-content: center;
   gap: 8px;
 }
 
@@ -142,30 +214,44 @@ input[type="radio"] {
   box-sizing: border-box;
   width: 100%;
   min-width: 0;
-  height: 36px;
-  margin-bottom: 10px;
-  padding: 8px 6px;
-  border: 2px solid rgb(223, 225, 230);
-  border-radius: 3px;
-  background-color: rgb(250, 251, 252);
-  color: rgb(9, 30, 66);
-  font-family: "Silkscreen", sans-serif;
-  font-size: 0.625rem;
+  height: 44px;
+  margin-bottom: 0;
+  padding: 10px 12px;
+  border: 2px solid #39483c;
+  border-radius: 8px;
+  background: #0c110d;
+  color: white;
+  font-family: "Roboto", sans-serif;
+  font-size: 0.95rem;
   text-align: center;
 }
 
-/* Position the provider-backed autocomplete list directly under its text input. */
+.textInputField input[type="text"]:hover {
+  background-color: rgb(235, 236, 240);
+}
+
+.textInputField input[type="text"]::placeholder {
+  color: #89978b;
+}
+
+.textInputField input[type="text"]:focus {
+  border-color: #70c87c;
+  outline: 2px solid rgba(112, 200, 124, 0.18);
+  outline-offset: 1px;
+  background: #0c110d;
+}
+
 .suggestionList {
   position: absolute;
   z-index: 20;
-  top: calc(100% - 10px);
+  top: calc(100% + 6px);
   left: 0;
   width: 100%;
   max-height: 320px;
   overflow-y: auto;
-  border: 2px solid forestgreen;
-  border-radius: 6px;
-  background: white;
+  border: 2px solid #3e7848;
+  border-radius: 10px;
+  background: #111713;
   box-shadow: 0 6px 16px rgba(0, 0, 0, 0.2);
   text-align: left;
 }
@@ -178,9 +264,9 @@ input[type="radio"] {
   gap: 10px;
   padding: 8px;
   border: 0;
-  border-bottom: 1px solid #dfe1e6;
-  background: white;
-  color: black;
+  border-bottom: 1px solid #29352c;
+  background: #111713;
+  color: #f3f6f3;
   font: inherit;
   text-align: left;
   cursor: pointer;
@@ -192,8 +278,8 @@ input[type="radio"] {
 
 .suggestionOption:hover,
 .suggestionOption:focus-visible {
-  background: #edf5ed;
   outline: none;
+  background: #1b2c20;
 }
 
 .suggestionOption img,
@@ -225,7 +311,6 @@ input[type="radio"] {
 
 .suggestionText small {
   display: -webkit-box;
-  overflow: hidden;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
   line-clamp: 2;
@@ -237,48 +322,47 @@ input[type="radio"] {
 .suggestionMessage {
   margin: 0;
   padding: 12px;
-  color: #333;
+  color: #c5cec6;
   font-family: "Roboto", sans-serif;
   font-size: 0.8125rem;
   text-align: center;
 }
 
-.textInputField input[type="text"]:hover {
-  background-color: rgb(235, 236, 240);
-}
-
-.textInputField input[type="text"]:focus {
-  border-color: rgb(76, 154, 255);
-  background-color: white;
-}
-
 .add-button {
   margin: 0 0 10px;
   padding: 0;
-  border: none;
+  border: 0;
   background: none;
-  color: green;
-  font-family: "Silkscreen", sans-serif;
+  color: #85d791;
   font-size: 1.5625rem;
   cursor: pointer;
 }
 
 .add-button:hover {
-  color: lawngreen;
+  color: #b6f3bd;
 }
 
 .submittedItems {
-  width: fit-content;
+  width: min(100%, 620px);
   max-width: 100%;
-  margin: 4px auto 12px;
+  margin: 18px auto;
+  padding: 14px;
+  border: 1px solid rgba(105, 199, 121, 0.3);
+  border-radius: 10px;
+  background: #111713;
+  color: #eff4ef;
   overflow-wrap: anywhere;
 }
 
 .submittedItems h3 {
-  margin: 0 0 4px;
+  margin: 0 0 10px;
+  color: #9bd69e;
+  font-family: "Righteous", cursive, sans-serif;
 }
 
 .submittedItems ul {
+  display: grid;
+  gap: 6px;
   margin: 0;
   padding: 0;
   list-style: none;
@@ -286,62 +370,121 @@ input[type="radio"] {
 
 .submittedItem {
   display: flex;
-  justify-content: center;
+  justify-content: space-between;
   align-items: center;
   gap: 8px;
+  padding: 7px 9px;
+  border-radius: 6px;
+  background: #1a211c;
+  text-align: left;
 }
 
 .removeItemButton {
   margin: 0;
   padding: 0;
-  border: none;
+  border: 0;
   background: none;
-  color: red;
-  font-family: "Silkscreen", sans-serif;
+  color: #f18b8b;
   font-size: 0.75rem;
   cursor: pointer;
 }
 
 .removeItemButton:hover {
-  color: darkred;
+  color: #ffb0b0;
+}
+
+.errorMessage {
+  margin: 14px 0 0;
+  padding: 10px 12px;
+  border: 1px solid rgba(248, 113, 113, 0.4);
+  border-radius: 8px;
+  background: rgba(127, 29, 29, 0.2);
+  color: #ffb2b2;
+  font-family: "Roboto", sans-serif;
 }
 
 .submit,
 .homebtn {
   display: inline-block;
-  margin: 6px;
-  padding: 8px 12px;
-  border: none;
-  border-radius: 6px;
-  color: black;
-  font-family: "Righteous", cursive, sans-serif;
+  margin: 8px 5px 0;
+  padding: 10px 14px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  color: white;
+  font-size: 0.9rem;
+  text-decoration: none;
   cursor: pointer;
+  transition:
+    background-color 0.2s ease,
+    border-color 0.2s ease,
+    transform 0.2s ease;
+}
+
+.submit:hover,
+.homebtn:hover {
+  transform: translateY(-1px);
 }
 
 .submit {
-  background-color: forestgreen;
+  border-color: #459353;
+  background: #1b5729;
+}
+
+.submit:hover {
+  background: #267238;
 }
 
 .homebtn {
-  background-color: darkred;
+  border-color: #46534a;
+  background: #171d19;
+}
+
+.homebtn:hover {
+  border-color: #75c982;
+  background: #202b23;
+}
+
+.formPage button,
+.formPage .homebtn,
+.formPage .mainCategorySelection label,
+.formPage .subCategorySelection label,
+.formPage .fieldSelection label,
+.formPage .subFieldSelection label {
+  font-family: "Silkscreen", sans-serif;
+}
+
+.formPage button:active,
+.formPage .homebtn:active,
+.formPage label:active,
+.formPage label:has(input:checked) {
+  font-weight: 700;
 }
 
 @media (max-width: 480px) {
   .formPage {
     width: calc(100% - 20px);
-    margin-top: 10px;
+    margin-top: 16px;
     margin-bottom: 32px;
-    padding: 16px 12px;
+    padding: 20px 14px;
   }
 
   .mainCategorySelection {
-    gap: 4px 16px;
+    gap: 8px;
+  }
+
+  .mainCategorySelection label,
+  .subCategorySelection label {
+    padding: 9px 12px;
+  }
+
+  .fieldSelection .formField,
+  .subFieldSelection .formField {
+    padding: 13px 10px;
   }
 }
 
 @media (orientation: portrait) and (min-width: 481px) {
-  /* Narrow portrait tablet layouts so the form panel stays vertically oriented. */
   .formPage {
-    width: min(calc(100% - 32px), 620px);
+    width: min(calc(100% - 32px), 680px);
   }
 }

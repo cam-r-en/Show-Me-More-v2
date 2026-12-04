@@ -1,6 +1,7 @@
 import { PLATFORM_IDS } from "./itemResults/platformIds.js";
 import { FALLBACK_GAME_IMAGE } from "./itemResults/gameResults.js";
 import {
+  lookupItunes,
   searchItunes,
   searchSpotifyItem,
 } from "./fullCard/mediaAPI.js";
@@ -37,6 +38,7 @@ export const customImages = {
     Sports: "imgs/Games/Genres - Sports [G].png",
   },
   globals: {
+    Mobile: "https://i.etsystatic.com/42571958/r/il/dc037c/5669149603/il_1080xN.5669149603_lf6q.jpg",
     "Kanye West":
       "https://i.guim.co.uk/img/static/sys-images/Guardian/Pix/pictures/2015/6/19/1434708090471/1c912231-6c94-4b10-afa3-8828f5a3ed7f-620x372.jpeg?width=465&dpr=1&s=none&crop=none",
     Steam:
@@ -397,14 +399,42 @@ export async function fetchHomeContent() {
             normalizeArtistName(item.artistName) ===
               normalizeArtistName(artist),
         );
-        const albumData =
+        let albumData =
           exactMatches.find((item) => item.artworkUrl100) ||
-          exactMatches[0] ||
-          items.find(
+          exactMatches[0];
+        if (!albumData) {
+          let artistRecord = items.find(
             (item) =>
-              normalizeArtistName(item.collectionName) ===
-              normalizeArtistName(album),
+              item.artistId &&
+              normalizeArtistName(item.artistName) ===
+                normalizeArtistName(artist),
           );
+          if (!artistRecord) {
+            const artistResults = await searchItunes("musicArtist", artist, {
+              limit: 10,
+            });
+            artistRecord = artistResults.find(
+              (item) =>
+                normalizeArtistName(item.artistName) ===
+                normalizeArtistName(artist),
+            );
+          }
+          if (artistRecord?.artistId) {
+            const artistAlbums = await lookupItunes(
+              artistRecord.artistId,
+              "album",
+              { limit: 200 },
+            );
+            albumData = artistAlbums.find(
+              (item) =>
+                item.wrapperType === "collection" &&
+                normalizeArtistName(item.collectionName) ===
+                  normalizeArtistName(album) &&
+                normalizeArtistName(item.artistName) ===
+                  normalizeArtistName(artist),
+            );
+          }
+        }
         const spotifyAlbum =
           !albumData?.artworkUrl100 ||
           !albumData?.trackCount ||
@@ -450,6 +480,8 @@ export async function fetchHomeContent() {
           fallback,
           {
             artist: albumData?.artistName || artist,
+            collectionId: albumData?.collectionId || null,
+            spotifyAlbumId: spotifyAlbum?.albumId || null,
             primaryGenreName,
             genres: albumData?.primaryGenreName
               ? [albumData.primaryGenreName]

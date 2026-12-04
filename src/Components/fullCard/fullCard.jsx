@@ -1,5 +1,10 @@
+import { useEffect } from "react";
 import { useItemDetails } from "./useItemDetails.js";
-import { getItemImage, getItemDetails } from "./utility.js";
+import {
+  getFallbackItemImage,
+  getItemImage,
+  getItemDetails,
+} from "./utility.js";
 import {
   AlbumTracklist,
   ModalDetailsList,
@@ -17,6 +22,32 @@ export default function FullCard({
   onClose,
   onNavigate,
 }) {
+  useEffect(() => {
+    if (!item) return undefined;
+
+    const scrollY = window.scrollY;
+    const body = document.body;
+    const previousStyles = {
+      position: body.style.position,
+      top: body.style.top,
+      width: body.style.width,
+      overflow: body.style.overflow,
+    };
+
+    body.style.position = "fixed";
+    body.style.top = `-${scrollY}px`;
+    body.style.width = "100%";
+    body.style.overflow = "hidden";
+
+    return () => {
+      body.style.position = previousStyles.position;
+      body.style.top = previousStyles.top;
+      body.style.width = previousStyles.width;
+      body.style.overflow = previousStyles.overflow;
+      window.scrollTo(0, scrollY);
+    };
+  }, [item]);
+
   // Fetches extra provider-specific details and merges them with the original item.
   const displayItem = useItemDetails(item);
 
@@ -49,6 +80,10 @@ export default function FullCard({
           src={imageSrc}
           alt={displayItem.name || displayItem.title}
           className={`modal-image${isAlbum ? " modal-image-album" : ""}`}
+          onError={(event) => {
+            event.currentTarget.onerror = null;
+            event.currentTarget.src = getFallbackItemImage(displayItem);
+          }}
         />
         
         <h3 className="modal-title">{displayItem.name || displayItem.title}</h3>

@@ -70,16 +70,27 @@ function getAlbumTrack(track, albumArtist) {
   const fullName = track.trackName || track.name || "";
   const parsedCredits = parseTrackCredits(fullName);
   const featuredArtists = [...parsedCredits.featuredArtists];
+  const artistCredit = track.artistName || "";
+  const albumArtistIndex = albumArtist
+    ? artistCredit.toLowerCase().indexOf(albumArtist.toLowerCase())
+    : -1;
+  const artistCreditWithoutAlbumArtist =
+    albumArtistIndex < 0
+      ? artistCredit
+      : `${artistCredit.slice(0, albumArtistIndex)}${artistCredit.slice(
+          albumArtistIndex + albumArtist.length,
+        )}`.replace(/^\s*(?:,|&|\/|\band\b)\s*|\s*(?:,|&|\/|\band\b)\s*$/gi, "");
   const creditedArtists = Array.isArray(track.artists)
     ? track.artists
-        .slice(1)
         .map((artist) =>
           typeof artist === "string" ? artist : artist?.name || "",
         )
-        .filter(Boolean)
-    : splitArtistCredits(track.artistName).filter(
-        (name) => !matchesArtist(name, albumArtist),
-      );
+        .filter(
+          (artist) => artist && !matchesArtist(artist, albumArtist),
+        )
+    : matchesArtist(artistCredit, albumArtist)
+      ? []
+      : splitArtistCredits(artistCreditWithoutAlbumArtist);
 
   for (const artist of creditedArtists) {
     if (
@@ -193,11 +204,13 @@ export function useItemDetails(item) {
       const creatorName = item.creator || item.artist || item.subtitle || "";
       const searchTerm = `${creatorName} ${itemName}`.trim();
       Promise.all([
-        withLoggedFallback(
-          searchItunes("album", searchTerm),
-          "Error fetching album metadata:",
-          [],
-        ),
+        item.collectionId
+          ? Promise.resolve([])
+          : withLoggedFallback(
+              searchItunes("album", searchTerm),
+              "Error fetching album metadata:",
+              [],
+            ),
         withLoggedFallback(
           fetchWikipediaSummary(searchTerm, itemName, creatorName),
           "Error fetching album description:",
@@ -220,19 +233,41 @@ export function useItemDetails(item) {
           );
         });
         let spotifyToken = null;
-        let spotifyAlbum = null;
-        let spotifyLookupAttempted = false;
+        let spotifyAlbum = item.spotifyAlbumId
+          ? {
+            albumId: item.spotifyAlbumId,
+            trackCount: Number(item.trackCount) || null,
+            releaseDate: item.releaseDate || null,
+            genres: item.genres || [],
+            }
+          : null;
+        let spotifyLookupAttempted = Boolean(spotifyAlbum?.albumId);
+        const hasAlbumIdentity = Boolean(
+          item.collectionId || album?.collectionId || spotifyAlbum?.albumId,
+        );
+        const hasTrackCount = Boolean(
+          Number(album?.trackCount) ||
+            Number(item.trackCount) ||
+            Number(spotifyAlbum?.trackCount),
+        );
+        const hasGenre = Boolean(
+          album?.primaryGenreName ||
+            item.primaryGenreName ||
+            item.genres?.length ||
+            item.tags?.length ||
+            spotifyAlbum?.genres?.length,
+        );
         if (
-          !album?.collectionId ||
-          !album?.trackCount ||
-          !album?.primaryGenreName
+          !hasAlbumIdentity ||
+          !hasTrackCount ||
+          !hasGenre
         ) {
           spotifyToken = await withLoggedFallback(
             getSpotifyAccessToken(),
             "Error fetching Spotify access token:",
             null,
           );
-          if (spotifyToken) {
+          if (spotifyToken && !spotifyLookupAttempted) {
             spotifyLookupAttempted = true;
             spotifyAlbum = await withLoggedFallback(
               searchSpotifyItem("album", itemName, creatorName, spotifyToken),
@@ -241,9 +276,10 @@ export function useItemDetails(item) {
             );
           }
         }
-        const itunesTracks = album?.collectionId
+        const itunesCollectionId = item.collectionId || album?.collectionId;
+        const itunesTracks = itunesCollectionId
           ? await withLoggedFallback(
-              lookupItunes(album.collectionId, "song", { limit: 200 }),
+              lookupItunes(itunesCollectionId, "song", { limit: 200 }),
               "Error fetching album tracklist from iTunes:",
               [],
             )
@@ -282,7 +318,10 @@ export function useItemDetails(item) {
         if (
           creatorName &&
           !album?.primaryGenreName &&
-          !spotifyAlbum?.genres?.length
+          !spotifyAlbum?.genres?.length &&
+          !item.primaryGenreName &&
+          !item.genres?.length &&
+          !item.tags?.length
         ) {
           const artists = await withLoggedFallback(
             searchItunes("musicArtist", creatorName),

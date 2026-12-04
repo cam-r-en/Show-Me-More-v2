@@ -39,21 +39,27 @@
 
 /* Modal Content Card */
 .modal-content {
-  background: #101014;
+  background:
+    radial-gradient(ellipse at 0% 0%, rgba(35, 100, 46, 0.2), transparent 48%),
+    linear-gradient(145deg, #121814, #0b0e0c 78%);
   color: #ffffff;
-  border-radius: 12px;
+  border: 1px solid rgba(133, 190, 143, 0.3);
+  border-radius: 18px;
   padding: clamp(16px, 4vw, 24px);
   max-width: 420px;
   width: min(100%, 420px);
   max-height: 85vh;
   max-height: 85dvh;
   overflow-y: auto;  /* Adds a clean scrollbar when content exceeds max-height */
+  overscroll-behavior: contain;
   position: relative;
   display: flex;
   flex-direction: column;
   align-items: center;
   text-align: center;
-  box-shadow: 0 8px 32px rgba(0, 0, 0, 0.5);
+  box-shadow:
+    0 24px 64px rgba(0, 0, 0, 0.55),
+    0 0 28px rgba(42, 159, 63, 0.1);
 
   animation: modalZoomIn 0.3s cubic-bezier(0.16, 1, 0.3, 1) forwards;
 }
@@ -62,25 +68,39 @@
   position: absolute;
   top: 12px;
   right: 12px;
+  display: grid;
+  width: 40px;
+  height: 40px;
+  place-items: center;
   background: transparent;
-  border: none;
-  color: #aaa;
+  border: 1px solid rgba(133, 190, 143, 0.35);
+  border-radius: 50%;
+  background-color: #111713;
+  color: #a7e4af;
   font-size: 1.2rem;
   cursor: pointer;
+  transition:
+    background-color 0.2s ease,
+    border-color 0.2s ease,
+    color 0.2s ease;
 }
 .modal-close-mobile {
   display: none;
 }
 .modal-close:hover {
-  color: #ff4b5c;
+  border-color: #85d791;
+  background-color: #173d21;
+  color: white;
 }
 
 .modal-image {
   width: 100%;
   max-height: 220px;
   object-fit: cover;
-  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 12px;
   margin-bottom: 12px;
+  box-shadow: 0 10px 24px rgba(0, 0, 0, 0.25);
 }
 
 .modal-image-album {
@@ -93,12 +113,20 @@
 .modal-title {
   max-width: 100%;
   margin: 8px 0;
+  color: #f0f3f0;
+  font-family: "Righteous", cursive, sans-serif;
   font-size: 1.3rem;
   overflow-wrap: anywhere;
 }
 
 /* Keep metadata readable and left-aligned beneath the centered title. */
 .modal-details {
+  box-sizing: border-box;
+  padding: 14px 16px;
+  border: 1px solid rgba(133, 190, 143, 0.2);
+  border-radius: 12px;
+  background: rgba(5, 9, 6, 0.52);
+  color: #c4cec5;
   margin: 12px 0;
   font-size: 0.95rem;
   line-height: 1.6;
@@ -106,15 +134,25 @@
   width: 100%;
 }
 
+.modal-details p {
+  margin: 0;
+}
+
+.modal-details p + p {
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+}
+
 .modal-source-link {
   align-self: flex-start;
   margin: -8px 0 12px;
-  color: #aaa;
+  color: #a7e4af;
   font-size: 0.75rem;
 }
 
 .modal-source-link:hover {
-  color: #fff;
+  color: white;
 }
 
 /* Lay out artist, game-series, and console-exclusive lists responsively inside the modal. */
@@ -125,8 +163,16 @@
   width: 100%;
   text-align: left;
 }
+.modal-featured-content section {
+  min-width: 0;
+  padding: 14px;
+  border: 1px solid rgba(133, 190, 143, 0.2);
+  border-radius: 12px;
+  background: rgba(5, 9, 6, 0.52);
+}
 .modal-featured-content h4 {
   margin: 0 0 6px;
+  color: #a7e4af;
 }
 .modal-featured-content ul {
   margin: 0;
@@ -185,12 +231,18 @@
 }
 
 .modal-tracklist {
+  box-sizing: border-box;
   width: 100%;
   margin: 16px 0;
+  padding: 14px;
+  border: 1px solid rgba(133, 190, 143, 0.2);
+  border-radius: 12px;
+  background: rgba(5, 9, 6, 0.52);
   text-align: left;
 }
 .modal-tracklist h4 {
   margin: 0 0 8px;
+  color: #a7e4af;
 }
 .modal-tracklist ol {
   margin: 0;
@@ -202,7 +254,7 @@
   justify-content: space-between;
   gap: 12px;
   padding: 7px 0;
-  border-bottom: 1px solid #34343c;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.1);
   font-size: 0.82rem;
 }
 .modal-track-details {
@@ -213,7 +265,7 @@
   gap: 4px 8px;
 }
 .modal-track-title {
-  color: #ffffff;
+  color: #f0f3f0;
   text-decoration: none;
   overflow-wrap: anywhere;
 }
@@ -222,7 +274,7 @@
 }
 .modal-track-features,
 .modal-track-duration {
-  color: #aaa;
+  color: #aeb9af;
   font-size: 0.75rem;
 }
 .modal-track-duration {
@@ -244,20 +296,24 @@
   flex: 1 1 150px;
   margin-top: 12px;
   padding: 10px 20px;
-  border: none;
-  border-radius: 6px;
+  border: 1px solid transparent;
+  border-radius: 8px;
   font-weight: bold;
   text-align: center;
   text-decoration: none;
   cursor: pointer;
 }
 .modal-action-btn {
-  background-color: #ff4b5c;
+  border-color: #438e50;
+  background-color: #173d21;
   color: #ffffff;
-  transition: background-color 0.2s ease;
+  transition:
+    background-color 0.2s ease,
+    border-color 0.2s ease;
 }
 .modal-action-btn:hover {
-  background-color: #e03e4e;
+  border-color: #85d791;
+  background-color: #236a34;
 }
 .modal-external-btn {
   background-color: #1ed760;
@@ -296,6 +352,7 @@
     justify-content: flex-start;
     padding: calc(64px + env(safe-area-inset-top, 0px))
       24px calc(24px + env(safe-area-inset-bottom, 0px));
+    border: 0;
     border-radius: 0;
     box-shadow: none;
     animation: none;
@@ -322,7 +379,20 @@
 
 @media (min-width: 1025px) {
   .modal-content {
-    padding-top: 48px;
+    padding-top: 64px;
+  }
+}
+
+@media (max-width: 480px) {
+  .modal-actions {
+    flex-direction: column;
+    align-items: center;
+  }
+
+  .modal-action-btn,
+  .modal-external-btn {
+    width: min(100%, 320px);
+    flex: 0 1 auto;
   }
 }
 

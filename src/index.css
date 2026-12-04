@@ -30,6 +30,30 @@ body {
   background-color: black;
 }
 
+* {
+  scrollbar-color: forestgreen black;
+  scrollbar-width: thin;
+}
+
+*::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+
+*::-webkit-scrollbar-track {
+  background: black;
+}
+
+*::-webkit-scrollbar-thumb {
+  border: 2px solid black;
+  border-radius: 10px;
+  background: forestgreen;
+}
+
+*::-webkit-scrollbar-thumb:hover {
+  background: yellow;
+}
+
 /* Prevent media assets from stretching past their responsive containers. */
 img,
 video {

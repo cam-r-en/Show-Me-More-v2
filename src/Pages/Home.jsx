@@ -2,7 +2,7 @@ import React, { useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { fetchHomeContent, customImages } from "../Components/homeAPI.js";
 import FullCard from "../Components/fullCard/fullCard.jsx";
-import { FALLBACK_GAME_IMAGE } from "../Components/itemResults/gameResults.js";
+import { getFallbackItemImage } from "../Components/fullCard/utility.js";
 import "./Home.css";
 
 /**
@@ -19,7 +19,7 @@ const getItemImage = (item, customImages = {}) => {
     item.background_image ||
     item.image_background ||
     item.image ||
-    (item.type === "game" ? FALLBACK_GAME_IMAGE : "default-image.jpg")
+    getFallbackItemImage(item)
   );
 };
 
@@ -104,7 +104,10 @@ const getHomeSearchState = (item, mainCategory, subcategory) => {
         .map((genre) => genre.slug)
         .filter(Boolean);
 
-      if (searchState.genres.length === 0 && searchState.platforms.length === 0) {
+      if (
+        searchState.genres.length === 0 &&
+        searchState.platforms.length === 0
+      ) {
         searchState.query = [name];
       }
     }
@@ -147,6 +150,10 @@ function CategoryBlock({ mainCategory, subcategories, customImages }) {
   const navigate = useNavigate();
   const currentItems = subcategories[activeTab] || [];
   const currentIndex = subCategoryNames.indexOf(activeTab);
+  const categoryDescription =
+    mainCategory.toLowerCase() === "music"
+      ? "Find artists, albums, and genres worth getting lost in. (Sourced from Apple Music)"
+      : "Explore game worlds, genres, and console exclusives. (Sourced from RAWG)";
 
   // Handler to cycle to the next subcategory tab with a right slide direction
   const handleNext = () => {
@@ -166,49 +173,75 @@ function CategoryBlock({ mainCategory, subcategories, customImages }) {
   };
 
   return (
-    <div className="categorySection">
-      {/* Main Category Header (e.g., MUSIC, GAMES) */}
-      <h2 className="categoryTitle">{mainCategory.toUpperCase()}</h2>
-
-      <div className="subcategoriesWrapper">
-        {/* Tab Navigation Bar */}
-        <div className="subcategoryTag">
-          {currentIndex > 0 && <button onClick={handlePrevious}>{"<"}</button>}
-          <span className="subcategoryTitle">{activeTab.toUpperCase()}</span>
-          <button className="next-tab-btn" onClick={handleNext}>
-            {">"}
-          </button>
+    <>
+      <section
+        className={`categorySection category-${mainCategory.toLowerCase()}`}
+      >
+        <div className="categoryIntro">
+          <p className="categoryEyebrow">
+            {mainCategory.toLowerCase() === "music" ? "01" : "02"} / EXPLORE
+          </p>
+          <h2 className="categoryTitle">{mainCategory.toUpperCase()}</h2>
+          <p className="categoryDescription">{categoryDescription}</p>
         </div>
 
-        {/* Subcategory Content Grid with Slide Animation */}
-        <div
-          className={`subcategorySection slide-${direction}`}
-          key={activeTab}
-        >
-          <div className="displayList">
-            {currentItems.length > 0 ? (
-              currentItems.map((item, i) => (
-                <div
-                  key={i}
-                  className="card"
-                  onClick={() => setSelectedItem(item)} // Opens the FullCard modal on click
-                  role="button"
-                  tabIndex={0}
-                >
-                  <img
-                    src={getItemImage(item, customImages)}
-                    alt={item.name}
-                    className="cardImage"
-                  />
-                  <p className="cardName">{item.name}</p>
-                </div>
-              ))
-            ) : (
-              <p>No items available</p>
+        <div className="subcategoriesWrapper">
+          {/* Tab Navigation Bar */}
+          <div className="subcategoryTag">
+            {currentIndex > 0 && (
+              <button
+                type="button"
+                aria-label={`Previous ${mainCategory} category`}
+                onClick={handlePrevious}
+              >
+                {"<"}
+              </button>
             )}
+            <span className="subcategoryTitle">{activeTab.toUpperCase()}</span>
+            <button
+              className="next-tab-btn"
+              type="button"
+              aria-label={`Next ${mainCategory} category`}
+              onClick={handleNext}
+            >
+              {">"}
+            </button>
+          </div>
+
+          {/* Subcategory Content Grid with Slide Animation */}
+          <div
+            className={`subcategorySection slide-${direction}`}
+            key={activeTab}
+          >
+            <div className="displayList">
+              {currentItems.length > 0 ? (
+                currentItems.map((item, i) => (
+                  <div
+                    key={`${item.id || item.name}-${i}`}
+                    className="card"
+                    onClick={() => setSelectedItem(item)} // Opens the FullCard modal on click
+                    role="button"
+                    tabIndex={0}
+                  >
+                    <img
+                      src={getItemImage(item, customImages)}
+                      alt={item.name}
+                      className="cardImage"
+                      onError={(event) => {
+                        event.currentTarget.onerror = null;
+                        event.currentTarget.src = getFallbackItemImage(item);
+                      }}
+                    />
+                    <p className="cardName">{item.name}</p>
+                  </div>
+                ))
+              ) : (
+                <p>No items available</p>
+              )}
+            </div>
           </div>
         </div>
-      </div>
+      </section>
 
       {/* Full Card Modal for inspecting clicked items */}
       <FullCard
@@ -225,7 +258,7 @@ function CategoryBlock({ mainCategory, subcategories, customImages }) {
           if (searchState) navigate("/results", { state: searchState });
         }}
       />
-    </div>
+    </>
   );
 }
 
@@ -250,25 +283,55 @@ export default function Home() {
   return (
     <div className="homePage">
       <div className="welcome-tab">
+        <Link className="homeBrand" to="/" aria-label="Show Me More home">
+          <img
+            src={`${import.meta.env.BASE_URL}imgs/SMM.png`}
+            alt=""
+            className="homeBrandIcon"
+          />
+          <span>Show Me More</span>
+        </Link>
         <Link className="formbtn" to="/form">
-          Show Me More {"->"}
+          Start Exploring {"->"}
         </Link>
       </div>
 
       {/* Background Video Intro Section */}
       <div className="video-intro">
         <video className="bg-video" autoPlay loop muted playsInline>
-          <source src={`${import.meta.env.BASE_URL}imgs/SMM.mov`} type="video/mp4" />
+          <source
+            src={`${import.meta.env.BASE_URL}imgs/SMM.mov`}
+            type="video/mp4"
+          />
         </video>
         <div className="video-overlay"></div>
+        <div className="homeHeroCopy">
+          <p className="homeHeroEyebrow">ONE BIG DISCOVERY</p>
+          <h1>Find your next favorite.</h1>
+          <p className="homeHeroDescription">
+            Explore a wide range of whatever you want then follow whatever
+            catches your interest.
+          </p>
+          <Link className="homeHeroLink" to="/form">
+            Build your search <span aria-hidden="true">{"->"}</span>
+          </Link>
+        </div>
         <div className="introVideoFrame">
           <video className="introVideo" autoPlay loop muted playsInline>
-            <source src={`${import.meta.env.BASE_URL}imgs/SMM.mov`} type="video/mp4" />
+            <source
+              src={`${import.meta.env.BASE_URL}imgs/SMM.mov`}
+              type="video/mp4"
+            />
           </video>
         </div>
       </div>
 
-      <h2 className="subtext">a little more than what you're looking for...</h2>
+      <div className="homeExploreIntro">
+        <h2 className="subtext">
+          a little more than what you're looking for...
+        </h2>
+        <p>...So what are you looking for...?</p>
+      </div>
 
       {/* Dynamic Category Blocks Container */}
       <div className="display-container">
@@ -282,12 +345,10 @@ export default function Home() {
               />
               {/* Render a divider line between categories, except after the last one */}
               {index < array.length - 1 && (
-                <div className="smm-divider-container">
-                  <img
-                    src={`${import.meta.env.BASE_URL}imgs/Show Me.gif`}
-                    alt="Divider animation"
-                    className="smm-divider"
-                  />
+                <div className="smm-divider-container" aria-hidden="true">
+                  <span className="smm-divider-line" />
+                  <span className="smm-divider-mark">SMM</span>
+                  <span className="smm-divider-line" />
                 </div>
               )}
             </React.Fragment>
@@ -296,8 +357,12 @@ export default function Home() {
       </div>
 
       <footer className="homeFooter">
+        <div className="homeFooterCopy">
+          <p>KEEP UP WITH THE PROJECT</p>
+          <span>See what&apos;s new.</span>
+        </div>
         <Link className="patchNotesButton" to="/patch-notes">
-          Patch Notes
+          Read Patch Notes <span aria-hidden="true">{"->"}</span>
         </Link>
       </footer>
     </div>
