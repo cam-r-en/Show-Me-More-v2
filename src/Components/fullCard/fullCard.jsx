@@ -49,9 +49,10 @@ export default function FullCard({
   }, [item]);
 
   // Fetches extra provider-specific details and merges them with the original item.
-  const displayItem = useItemDetails(item);
+  const itemDetails = useItemDetails(item);
 
   if (!item) return null;
+  const { displayItem, isLoading } = itemDetails;
 
   const imageSrc = getItemImage(displayItem, customImages);
   const details = getItemDetails(displayItem);
@@ -62,6 +63,7 @@ export default function FullCard({
     displayItem.url ||
     displayItem.external_urls?.spotify;
   const isAlbum = displayItem.type === "album";
+  const isArtist = displayItem.type === "artist";
 
   return (
     <div className="modal-overlay" onClick={onClose}>
@@ -79,7 +81,7 @@ export default function FullCard({
         <img
           src={imageSrc}
           alt={displayItem.name || displayItem.title}
-          className={`modal-image${isAlbum ? " modal-image-album" : ""}`}
+          className={`modal-image${isAlbum ? " modal-image-album" : ""}${isArtist ? " modal-image-artist" : ""}`}
           onError={(event) => {
             event.currentTarget.onerror = null;
             event.currentTarget.src = getFallbackItemImage(displayItem);
@@ -87,6 +89,12 @@ export default function FullCard({
         />
         
         <h3 className="modal-title">{displayItem.name || displayItem.title}</h3>
+        {isLoading && (
+          <div className="modal-loading-content" role="status" aria-live="polite">
+            <span className="modal-loading-spinner" aria-hidden="true" />
+            <span>Loading additional content...</span>
+          </div>
+        )}
 
         {/* Keep metadata, artist recommendations, and navigation actions in separate sections. */}
         <ModalDetailsList details={details} />

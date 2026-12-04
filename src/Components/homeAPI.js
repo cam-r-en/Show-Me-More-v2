@@ -1,6 +1,8 @@
 import { PLATFORM_IDS } from "./itemResults/platformIds.js";
 import { FALLBACK_GAME_IMAGE } from "./itemResults/gameResults.js";
 import {
+  fetchDeezerArtistImage,
+  fetchWikipediaArtistSummary,
   lookupItunes,
   searchItunes,
   searchSpotifyItem,
@@ -223,17 +225,39 @@ export async function resolveSpotifyArtistIdentity(artistName, token) {
 }
 
 // Master Artist Image Resolver
-export async function resolveArtistImage(artistName, spotifyToken) {
+export async function resolveArtistImage(
+  artistName,
+  spotifyToken,
+  { skipWikipedia = false, spotifyImageFallback = "" } = {},
+) {
   if (!artistName) return FALLBACK_ARTIST_IMAGE;
 
   const custom = getCustomImage(artistName, "music");
   if (custom) return custom;
+
+  try {
+    const deezerImage = await fetchDeezerArtistImage(artistName);
+    if (deezerImage) return deezerImage;
+  } catch (error) {
+    console.warn(`Could not load the Deezer image for ${artistName}:`, error);
+  }
+
+  if (spotifyImageFallback) return spotifyImageFallback;
 
   const spotifyArtist = await resolveSpotifyArtistIdentity(
     artistName,
     spotifyToken,
   );
   if (spotifyArtist?.imageUrl) return spotifyArtist.imageUrl;
+
+  if (!skipWikipedia) {
+    try {
+      const wikiDetails = await fetchWikipediaArtistSummary(artistName);
+      if (wikiDetails.imageUrl) return wikiDetails.imageUrl;
+    } catch (error) {
+      console.warn(`Could not load the Wikipedia image for ${artistName}:`, error);
+    }
+  }
 
   return FALLBACK_ARTIST_IMAGE;
 }

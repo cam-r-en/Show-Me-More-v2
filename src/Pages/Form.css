@@ -290,6 +290,12 @@ input[type="checkbox"] {
   border-radius: 4px;
   background: #e6e6e6;
   object-fit: cover;
+  object-position: center;
+}
+
+.suggestionOption img.artistImage {
+  object-fit: cover;
+  object-position: center;
 }
 
 .suggestionText {

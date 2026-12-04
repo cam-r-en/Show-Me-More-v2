@@ -5,6 +5,7 @@ import {
   fetchMoreGenreResults,
   fetchMoreGameResults,
 } from "../Components/itemResults/apiFetcher.js";
+import ApiError from "../Components/ApiError.jsx";
 import FullCard from "../Components/fullCard/fullCard.jsx";
 import { FALLBACK_GAME_IMAGE } from "../Components/itemResults/gameResults.js";
 import "./Results.css";
@@ -20,7 +21,9 @@ export default function Results() {
   const [results, setResults] = useState([]);
   const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState({}); // Loading state per group
+  const [loadMoreErrors, setLoadMoreErrors] = useState({});
   const [error, setError] = useState(null);
+  const [retryCount, setRetryCount] = useState(0);
   const [selectedItem, setSelectedItem] = useState(null);
 
   // Current offsets and exhausted status for each group
@@ -36,6 +39,8 @@ export default function Results() {
     async function loadData() {
       try {
         setLoading(true);
+        setError(null);
+        setLoadMoreErrors({});
         const data = await fetchResultsByCategory(searchData);
         setResults(data || []);
 
@@ -63,13 +68,13 @@ export default function Results() {
         setCollapsedGroups({});
 
       } catch (err) {
-        setError(err.message);
+        setError(err);
       } finally {
         setLoading(false);
       }
     }
     loadData();
-  }, [location.state]);
+  }, [location.state, retryCount]);
 
   if (loading) {
     return (
@@ -98,7 +103,22 @@ export default function Results() {
       </div>
     );
   }
-  if (error) return <div>Error: {error}</div>;
+  if (error) {
+    return (
+      <main className="results-page">
+        <div className="r-top">
+          <h2 className="r-title">Let&apos;s See...</h2>
+          <Link to="/form" className="form-button">
+            {"<-"} Let&apos;s Try Something Different
+          </Link>
+        </div>
+        <ApiError
+          error={error}
+          onRetry={() => setRetryCount((count) => count + 1)}
+        />
+      </main>
+    );
+  }
 
   const isGrouped =
     Array.isArray(results) && results[0]?.subgenreName !== undefined;
@@ -110,6 +130,7 @@ export default function Results() {
     if (loadingMore[groupIndex]) return; // Prevent concurrent double-clicks
 
     setLoadingMore((prev) => ({ ...prev, [groupIndex]: true }));
+    setLoadMoreErrors((prev) => ({ ...prev, [groupIndex]: null }));
 
     try {
       if (location.state?.category === "Games") {
@@ -199,6 +220,7 @@ export default function Results() {
       }
     } catch (err) {
       console.error("Failed to load more items:", err);
+      setLoadMoreErrors((prev) => ({ ...prev, [groupIndex]: err }));
     } finally {
       setLoadingMore((prev) => ({ ...prev, [groupIndex]: false }));
     }
@@ -261,6 +283,11 @@ export default function Results() {
                         <img
                           src={getResultImage(group.sourceItem)}
                           alt={group.sourceItem.title}
+                          className={
+                            group.sourceItem.type === "artist"
+                              ? "artistImage"
+                              : undefined
+                          }
                         />
                       )}
                       <div className="r-card-content">
@@ -298,7 +325,13 @@ export default function Results() {
                     style={{ cursor: "pointer" }}
                   >
                     {getResultImage(item) && (
-                      <img src={getResultImage(item)} alt={item.title} />
+                      <img
+                        src={getResultImage(item)}
+                        alt={item.title}
+                        className={
+                          item.type === "artist" ? "artistImage" : undefined
+                        }
+                      />
                     )}
                     <div className="r-card-content">
                       <h4>{item.title}</h4>
@@ -309,6 +342,13 @@ export default function Results() {
 
               {/* Dynamic Load More / Out of Results Button */}
               <div className="toggle-btn-container">
+                {loadMoreErrors[groupIndex] && (
+                  <ApiError
+                    error={loadMoreErrors[groupIndex]}
+                    compact
+                    onRetry={() => handleLoadMore(groupIndex)}
+                  />
+                )}
                 {/* Load More fetches another page; Show Less only hides already-loaded cards. */}
                 {group.items.length > initialItemCount && (
                   <button

@@ -1,6 +1,7 @@
 import {
   FALLBACK_ARTIST_IMAGE,
   resolveArtistImage,
+  getCustomImage,
   getSpotifyAccessToken,
   resolveWikidataArtistIdentity,
   formatGenreName,
@@ -10,7 +11,7 @@ import {
   fetchDeezerRelatedArtists,
   fetchMusicBrainzAlbumTags,
   fetchSpotifyAlbumTracks,
-  fetchWikipediaSummary,
+  fetchWikipediaArtistSummary,
   lookupItunes,
   searchItunes as searchItunesPage,
 } from "../fullCard/mediaAPI.js";
@@ -86,44 +87,48 @@ function filterCollaborations(rawArtists, knownSoloNames) {
   });
 }
 
-// Format Apple Music artist records and enrich them with public Wikipedia artwork.
+// Prefer Deezer artist artwork while using Wikipedia for bios and image fallbacks.
 async function formatMusicArtist(
   item,
   tag = null,
   spotifyToken = null,
-  { loadBio = true, loadImage = true, preferSpotifyImage = false } = {},
+  { loadBio = true, loadImage = true } = {},
 ) {
   const artistName = item.artistName || item.name;
   const displayName = item.spotifyArtistId
     ? artistName
     : formatArtistDisplayName(artistName);
-  const [wikiDetails, spotifyImage] = await Promise.all([
-    loadBio
-      ? withTimeout(
-          fetchWikipediaSummary(displayName, displayName),
+  const wikiDetails =
+    loadBio || loadImage
+      ? await withTimeout(
+          fetchWikipediaArtistSummary(displayName),
           {},
           1500,
         )
-      : {},
-    loadImage && spotifyToken
-      ? withTimeout(
-          item.spotifyImageUrl
-            ? Promise.resolve(item.spotifyImageUrl)
-            : resolveArtistImage(displayName, spotifyToken),
+      : {};
+  const customImage = getCustomImage(displayName, "music");
+  const providerImage =
+    loadImage && !customImage
+      ? await withTimeout(
+          resolveArtistImage(displayName, spotifyToken, {
+            skipWikipedia: true,
+            spotifyImageFallback: item.spotifyImageUrl || "",
+          }),
           FALLBACK_ARTIST_IMAGE,
-          1500,
+          8000,
         )
-      : FALLBACK_ARTIST_IMAGE,
-  ]);
+      : FALLBACK_ARTIST_IMAGE;
   const itemTags = tag || item.primaryGenreName
     ? [tag || item.primaryGenreName]
     : [];
-  const resolvedSpotifyImage =
-    spotifyImage !== FALLBACK_ARTIST_IMAGE ? spotifyImage : "";
-  const fallbackImage = wikiDetails.imageUrl || item.imageUrl || item.image;
-  const imageUrl = preferSpotifyImage
-    ? resolvedSpotifyImage || fallbackImage
-    : fallbackImage || resolvedSpotifyImage;
+  const resolvedProviderImage =
+    providerImage !== FALLBACK_ARTIST_IMAGE ? providerImage : "";
+  const imageUrl =
+    customImage ||
+    resolvedProviderImage ||
+    wikiDetails.imageUrl ||
+    item.imageUrl ||
+    item.image;
 
   return {
     id: String(item.artistId || item.id || artistName),
@@ -142,8 +147,8 @@ async function formatMusicArtist(
     icons: [{ url: imageUrl || FALLBACK_ARTIST_IMAGE }],
     primaryGenreName: item.primaryGenreName || itemTags[0] || "",
     externalUrl: item.artistLinkUrl || item.externalUrl || item.url || "",
-    bio: wikiDetails.bio || "",
-    bioSourceUrl: wikiDetails.bioSourceUrl || "",
+    bio: loadBio ? wikiDetails.bio || "" : "",
+    bioSourceUrl: loadBio ? wikiDetails.bioSourceUrl || "" : "",
   };
 }
 
@@ -251,8 +256,10 @@ function isSingleAlbumRelease(item) {
 }
 
 // Keep autocomplete callers working with a simple candidate array.
-async function searchItunes(entity, term) {
-  const { items } = await searchItunesPage(entity, term);
+async function searchItunes(entity, term, options = {}) {
+  const { items } = await searchItunesPage(entity, term, {
+    limit: options.limit ?? (entity === "album" ? 100 : 50),
+  });
   return items;
 }
 
@@ -284,6 +291,41 @@ async function searchSpotifyAlbums(term, token) {
     artworkUrl100: album.images?.[0]?.url || "",
     collectionViewUrl: album.external_urls?.spotify || "",
   }));
+}
+
+async function searchAlbumCatalogByArtist(query, matchesQuery) {
+  const explicitArtist = query.match(/^(.+?)\s+by\s+(.+)$/i)?.[2];
+  const words = query
+    .trim()
+    .split(/\s+/)
+    .filter((word) => normalizeSuggestionText(word) !== "by");
+  const artistTerms = explicitArtist
+    ? [explicitArtist.trim()]
+    : [2, 3, 1]
+        .map((wordCount) => words.slice(-wordCount).join(" "))
+        .filter(Boolean);
+
+  for (const artistTerm of [...new Set(artistTerms)]) {
+    const artists = await searchItunes("musicArtist", artistTerm, {
+      limit: 10,
+    });
+    const artist = artists.find(
+      (candidate) =>
+        normalizeSuggestionText(candidate.artistName) ===
+        normalizeSuggestionText(artistTerm),
+    );
+    if (!artist?.artistId) continue;
+
+    const albums = await lookupItunes(artist.artistId, "album", {
+      limit: 200,
+    });
+    const matches = albums.filter(
+      (album) => album.collectionName && matchesQuery(album),
+    );
+    if (matches.length > 0) return matches;
+  }
+
+  return [];
 }
 
 // Fetch and rank the album or artist suggestions shown beneath the search field.
@@ -333,7 +375,21 @@ export async function fetchMusicSuggestions(type, query) {
 
     const uniqueSearchTerms = [...new Set(searchTerms)];
     // iTunes is the primary source; try Spotify only when it has no valid matches.
-    matches = (await searchItunes(entity, query)).filter(matchesQuery);
+    const searchErrors = [];
+    let itunesFailed = false;
+    const searchApple = async (term, limit = 100) => {
+      try {
+        return (await searchItunes(entity, term, { limit })).filter(
+          matchesQuery,
+        );
+      } catch (error) {
+        itunesFailed = true;
+        searchErrors.push(error);
+        return [];
+      }
+    };
+
+    matches = await searchApple(query);
 
     if (matches.length === 0) {
       const spotifyToken = await withTimeout(
@@ -342,21 +398,42 @@ export async function fetchMusicSuggestions(type, query) {
         1500,
       );
       if (spotifyToken) {
-        matches = (await searchSpotifyAlbums(query, spotifyToken)).filter(
-          matchesQuery,
-        );
+        try {
+          matches = (await searchSpotifyAlbums(query, spotifyToken)).filter(
+            matchesQuery,
+          );
+        } catch (error) {
+          searchErrors.push(error);
+        }
       }
     }
 
     // If neither provider matched the full query, retry iTunes with the shorter terms.
-    if (matches.length === 0) {
+    if (matches.length === 0 && !itunesFailed) {
       for (const [index, term] of uniqueSearchTerms.entries()) {
-        const candidates = await searchItunes(entity, term);
-        matches = candidates.filter(matchesQuery);
-        if (matches.length > 0 || index === uniqueSearchTerms.length - 1) {
+        matches = await searchApple(term);
+        if (
+          matches.length > 0 ||
+          itunesFailed ||
+          index === uniqueSearchTerms.length - 1
+        ) {
           break;
         }
       }
+    }
+
+    // Search the artist's catalog directly when broad text searches miss a
+    // known album, especially for explicit "album by artist" queries.
+    if (matches.length === 0 && !itunesFailed) {
+      try {
+        matches = await searchAlbumCatalogByArtist(query, matchesQuery);
+      } catch (error) {
+        searchErrors.push(error);
+      }
+    }
+
+    if (matches.length === 0 && searchErrors.length > 0) {
+      throw searchErrors[0];
     }
   } else {
     matches = (await searchItunes(entity, query)).filter((item) =>
@@ -386,7 +463,7 @@ export async function fetchMusicSuggestions(type, query) {
       Promise.allSettled(
         artistMatches.map((item) =>
           withTimeout(
-            fetchWikipediaSummary(item.artistName, item.artistName),
+            fetchWikipediaArtistSummary(item.artistName),
             {},
             1800,
           ),
@@ -405,17 +482,17 @@ export async function fetchMusicSuggestions(type, query) {
     return Promise.all(
       artistMatches.map(async (item, index) => {
         const wikiImage = wikiImages[index].imageUrl || "";
-        const spotifyImage = spotifyToken
-          ? await withTimeout(
-              resolveArtistImage(item.artistName, spotifyToken),
-              wikiImage || FALLBACK_ARTIST_IMAGE,
-              1800,
-            )
-          : wikiImage || FALLBACK_ARTIST_IMAGE;
+        const providerImage = await withTimeout(
+          resolveArtistImage(item.artistName, spotifyToken, {
+            skipWikipedia: true,
+          }),
+          FALLBACK_ARTIST_IMAGE,
+          8000,
+        );
         const imageUrl =
-          spotifyImage === FALLBACK_ARTIST_IMAGE
-            ? wikiImage || FALLBACK_ARTIST_IMAGE
-            : spotifyImage;
+          providerImage !== FALLBACK_ARTIST_IMAGE
+            ? providerImage
+            : wikiImage || FALLBACK_ARTIST_IMAGE;
 
         return {
           id: String(item.artistId),
@@ -698,10 +775,10 @@ async function fetchArtistGenrePage(
     });
   }
   const formattedItems = await Promise.all(
-    catalogEligibleItems.map((item, index) =>
+    catalogEligibleItems.map((item) =>
       formatMusicArtist(item, genreName, spotifyToken, {
         loadBio: false,
-        loadImage: includeImages && index < 8,
+        loadImage: includeImages,
       }),
     ),
   );
@@ -756,7 +833,7 @@ async function fetchArtistGenreGroups(genres, spotifyToken) {
         30,
         [],
         "",
-        false,
+        true,
       );
       return {
         subgenreName: formatGenreName(genreName),
@@ -767,7 +844,7 @@ async function fetchArtistGenreGroups(genres, spotifyToken) {
         pagination: {
           entity: "musicArtist",
           term: genreName,
-          includeImages: false,
+          includeImages: true,
         },
       };
     }),
@@ -895,6 +972,24 @@ async function findAlbumRecord(selection) {
   const artist = selection.artist || selection.subtitle || "";
   if (!name) return null;
 
+  const selectedRecord =
+    selection.collectionId || selection.spotifyAlbumId || selection.primaryGenreName
+      ? {
+          collectionId: selection.collectionId || null,
+          spotifyAlbumId: selection.spotifyAlbumId || "",
+          collectionName: name,
+          artistName: artist,
+          primaryGenreName: selection.primaryGenreName,
+          trackCount: selection.trackCount,
+          releaseDate: selection.releaseDate,
+          artworkUrl100: selection.imageUrl || selection.image,
+          collectionViewUrl: selection.externalUrl,
+        }
+      : null;
+  if (selection.collectionId || selection.spotifyAlbumId) {
+    return selectedRecord;
+  }
+
   const candidates = await searchItunesPage(
     "album",
     `${name} ${artist}`.trim(),
@@ -914,22 +1009,6 @@ async function findAlbumRecord(selection) {
     );
     if (selectedMatch) return selectedMatch;
   }
-
-  const selectedRecord =
-    selection.primaryGenreName || selection.spotifyAlbumId
-      ? {
-          collectionId: selection.collectionId || selection.id,
-          spotifyAlbumId: selection.spotifyAlbumId || "",
-          collectionName: name,
-          artistName: artist,
-          primaryGenreName: selection.primaryGenreName,
-          trackCount: selection.trackCount,
-          releaseDate: selection.releaseDate,
-          artworkUrl100: selection.imageUrl || selection.image,
-          collectionViewUrl: selection.externalUrl,
-        }
-      : null;
-  if (selection.spotifyAlbumId) return selectedRecord;
 
   return (
     candidates.items.find(
@@ -1011,12 +1090,12 @@ async function formatCreditArtistPage(
 ) {
   const pageCandidates = candidates.slice(offset, offset + limit);
   const items = await Promise.all(
-    pageCandidates.map((candidate, index) =>
+    pageCandidates.map((candidate) =>
       formatMusicArtist(
         { artistName: candidate.name },
         null,
         spotifyToken,
-        { loadBio: false, loadImage: index < 8 },
+        { loadBio: false, loadImage: true },
       ),
     ),
   );
@@ -1283,7 +1362,6 @@ export async function fetchMusicResults(formData) {
             artist,
             genreName,
             spotifyToken,
-            { preferSpotifyImage: true },
           );
           const candidates = await fetchSimilarArtistsByCredits({
             ...artist,

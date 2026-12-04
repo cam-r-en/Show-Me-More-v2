@@ -1,8 +1,15 @@
 import { normalizeMusicName } from "./utility.js";
 
 const deezerRelatedArtistCache = new Map();
+const deezerArtistImageCache = new Map();
 const musicBrainzAlbumTagCache = new Map();
+const deezerRequestQueue = [];
+const DEEZER_REQUEST_INTERVAL_MS = 250;
+const DEEZER_MAX_CONCURRENT_REQUESTS = 2;
 let deezerJsonpSequence = 0;
+let deezerActiveRequests = 0;
+let deezerNextRequestAt = 0;
+let deezerQueueTimer = null;
 
 // Query Apple's public catalog without requiring an API key.
 export async function searchItunes(entity, term, options = {}) {
@@ -53,6 +60,11 @@ export async function fetchWikipediaSummary(
   searchTerm,
   preferredTitle,
   contextTerm = "",
+  {
+    matchAnyContext = false,
+    requireContext = false,
+    searchLimit = 5,
+  } = {},
 ) {
   const params = new URLSearchParams({
     action: "query",
@@ -60,7 +72,7 @@ export async function fetchWikipediaSummary(
     srsearch: searchTerm,
     format: "json",
     origin: "*",
-    srlimit: "5",
+    srlimit: String(searchLimit),
   });
   const response = await fetch(
     `https://en.wikipedia.org/w/api.php?${params.toString()}`,
@@ -76,6 +88,11 @@ export async function fetchWikipediaSummary(
     .split(/\s+/)
     .map(normalizeMusicName)
     .filter(Boolean);
+  const matchesContext = (text) => {
+    if (contextWords.length === 0) return false;
+    const matches = contextWords.map((word) => text.includes(word));
+    return matchAnyContext ? matches.some(Boolean) : matches.every(Boolean);
+  };
   const candidates = (data.query?.search || [])
     .map((result) => {
       const title = normalizeMusicName(result.title);
@@ -84,21 +101,23 @@ export async function fetchWikipediaSummary(
       );
       const titleRelevance =
         title === preferred ? 2 : title.startsWith(preferred) ? 1 : 0;
-      const contextRelevance =
-        contextWords.length > 0 &&
-        contextWords.every((word) => title.includes(word))
-          ? 4
-          : contextWords.length > 0 &&
-              contextWords.every((word) => snippet.includes(word))
-            ? 2
-            : 0;
+      const contextRelevance = matchesContext(title)
+        ? 4
+        : matchesContext(snippet)
+          ? 2
+          : 0;
       return {
         result,
         titleRelevance,
         relevance: titleRelevance + contextRelevance,
+        contextRelevance,
       };
     })
-    .filter((candidate) => candidate.titleRelevance > 0)
+    .filter(
+      (candidate) =>
+        candidate.titleRelevance > 0 &&
+        (!requireContext || candidate.contextRelevance > 0),
+    )
     .sort((left, right) => right.relevance - left.relevance);
 
   for (const { result } of candidates) {
@@ -120,6 +139,36 @@ export async function fetchWikipediaSummary(
       };
     }
   }
+  return {};
+}
+
+export async function fetchWikipediaArtistSummary(artistName) {
+  const artistContext =
+    "musician rapper singer songwriter band vocalist producer composer dj";
+  const searchNames = [
+    ...new Set([
+      artistName,
+      artistName.replace(/\$/g, "s").replace(/!/g, "i"),
+    ]),
+  ];
+
+  for (const searchName of searchNames) {
+    const searchTerms = [...new Set([searchName, `${searchName} musician`])];
+    for (const searchTerm of searchTerms) {
+      const details = await fetchWikipediaSummary(
+        searchTerm,
+        searchName,
+        artistContext,
+        {
+          matchAnyContext: true,
+          requireContext: true,
+          searchLimit: 20,
+        },
+      );
+      if (details.bio || details.imageUrl) return details;
+    }
+  }
+
   return {};
 }
 
@@ -217,7 +266,7 @@ export async function fetchSpotifyAlbumTracks(albumId, token) {
   }));
 }
 
-function fetchDeezerJsonp(endpoint) {
+function fetchDeezerJsonp(endpoint, timeoutMs = 10000) {
   return new Promise((resolve, reject) => {
     const callbackName = `__showMeMoreDeezer${Date.now()}${deezerJsonpSequence++}`;
     const script = document.createElement("script");
@@ -237,8 +286,8 @@ function fetchDeezerJsonp(endpoint) {
       else resolve(data);
     };
     const timeoutId = setTimeout(
-      () => finish(new Error("Deezer artist similarity request timed out.")),
-      10000,
+      () => finish(new Error("Deezer API request timed out.")),
+      timeoutMs,
     );
 
     requestUrl.searchParams.set("output", "jsonp");
@@ -247,25 +296,92 @@ function fetchDeezerJsonp(endpoint) {
       if (data?.error) {
         const message =
           data.error.message || `error code ${data.error.code || "unknown"}`;
-        finish(
-          new Error(`Deezer artist similarity request failed: ${message}`),
-        );
+        finish(new Error(`Deezer API request failed: ${message}`));
         return;
       }
       finish(null, data);
     };
     script.onerror = () =>
-      finish(new Error("Could not load Deezer artist similarity results."));
+      finish(new Error("Could not load the Deezer API response."));
     script.src = requestUrl.toString();
     document.head.appendChild(script);
   });
+}
+
+function processDeezerRequestQueue() {
+  if (
+    deezerRequestQueue.length === 0 ||
+    deezerActiveRequests >= DEEZER_MAX_CONCURRENT_REQUESTS ||
+    deezerQueueTimer
+  ) {
+    return;
+  }
+
+  const delay = deezerNextRequestAt - Date.now();
+  if (delay > 0) {
+    deezerQueueTimer = setTimeout(() => {
+      deezerQueueTimer = null;
+      processDeezerRequestQueue();
+    }, delay);
+    return;
+  }
+
+  const { endpoint, timeoutMs, resolve, reject } = deezerRequestQueue.shift();
+  deezerActiveRequests += 1;
+  deezerNextRequestAt = Date.now() + DEEZER_REQUEST_INTERVAL_MS;
+  fetchDeezerJsonp(endpoint, timeoutMs)
+    .then(resolve, reject)
+    .finally(() => {
+      deezerActiveRequests -= 1;
+      processDeezerRequestQueue();
+    });
+  processDeezerRequestQueue();
+}
+
+function queueDeezerJsonp(endpoint, timeoutMs) {
+  return new Promise((resolve, reject) => {
+    deezerRequestQueue.push({ endpoint, timeoutMs, resolve, reject });
+    processDeezerRequestQueue();
+  });
+}
+
+export async function fetchDeezerArtistImage(artistName) {
+  if (!artistName) return "";
+
+  const cacheKey = normalizeMusicName(artistName);
+  if (!deezerArtistImageCache.has(cacheKey)) {
+    const request = queueDeezerJsonp(
+      `/search/artist?q=${encodeURIComponent(artistName)}&limit=10`,
+      4000,
+    )
+      .then((searchResults) => {
+        const artist = searchResults.data?.find(
+          (candidate) =>
+            candidate.name &&
+            normalizeMusicName(candidate.name) === cacheKey,
+        );
+        return (
+          artist?.picture_big ||
+          artist?.picture_xl ||
+          artist?.picture_medium ||
+          ""
+        );
+      })
+      .catch((error) => {
+        deezerArtistImageCache.delete(cacheKey);
+        throw error;
+      });
+    deezerArtistImageCache.set(cacheKey, request);
+  }
+
+  return deezerArtistImageCache.get(cacheKey);
 }
 
 export async function fetchDeezerRelatedArtists(artistName) {
   const cacheKey = normalizeMusicName(artistName);
   if (!deezerRelatedArtistCache.has(cacheKey)) {
     const request = (async () => {
-      const searchResults = await fetchDeezerJsonp(
+      const searchResults = await queueDeezerJsonp(
         `/search/artist?q=${encodeURIComponent(artistName)}&limit=10`,
       );
       const artist = searchResults.data?.find(
@@ -276,7 +392,7 @@ export async function fetchDeezerRelatedArtists(artistName) {
       );
       if (!artist?.id) return [];
 
-      const relatedResults = await fetchDeezerJsonp(
+      const relatedResults = await queueDeezerJsonp(
         `/artist/${encodeURIComponent(artist.id)}/related?limit=30`,
       );
       return (relatedResults.data || [])

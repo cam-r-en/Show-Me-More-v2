@@ -1,0 +1,104 @@
+.api-error {
+  display: flex;
+  width: min(100% - 32px, 760px);
+  align-items: flex-start;
+  gap: 14px;
+  margin: 28px auto;
+  padding: clamp(18px, 3vw, 26px);
+  border: 1px solid rgba(133, 190, 143, 0.3);
+  border-radius: 16px;
+  background:
+    radial-gradient(ellipse at 0% 0%, rgba(35, 100, 46, 0.2), transparent 50%),
+    linear-gradient(145deg, #121814, #0b0e0c 78%);
+  box-shadow: 0 18px 45px rgba(0, 0, 0, 0.28);
+  color: #f0f3f0;
+  text-align: left;
+}
+
+.api-error-mark {
+  display: grid;
+  width: 30px;
+  height: 30px;
+  flex: 0 0 30px;
+  place-items: center;
+  border: 1px solid rgba(255, 190, 110, 0.5);
+  border-radius: 50%;
+  background: rgba(130, 77, 24, 0.2);
+  color: #ffd08a;
+  font-family: "Righteous", cursive, sans-serif;
+}
+
+.api-error-content {
+  min-width: 0;
+}
+
+.api-error-content h2 {
+  margin: 0 0 8px;
+  color: #f0f3f0;
+  font-family: "Righteous", cursive, sans-serif;
+  font-size: clamp(1.05rem, 3vw, 1.35rem);
+}
+
+.api-error-content p {
+  margin: 0;
+  color: #c4cec5;
+  font-family: "Roboto", sans-serif;
+  line-height: 1.55;
+}
+
+.api-error-content .api-error-resolution {
+  margin-top: 8px;
+  color: #dce8dd;
+}
+
+.api-error-resolution strong {
+  color: #a7e4af;
+}
+
+.api-error-retry {
+  margin-top: 14px;
+  padding: 8px 13px;
+  border: 1px solid #438e50;
+  border-radius: 7px;
+  background: #173d21;
+  color: white;
+  font: inherit;
+  cursor: pointer;
+}
+
+.api-error-retry:hover,
+.api-error-retry:focus-visible {
+  border-color: #85d791;
+  background: #236a34;
+}
+
+.api-error--compact {
+  width: 100%;
+  gap: 10px;
+  margin: 0;
+  padding: 12px;
+  border-radius: 0;
+  box-shadow: none;
+}
+
+.api-error--compact .api-error-mark {
+  width: 24px;
+  height: 24px;
+  flex-basis: 24px;
+  font-size: 0.8rem;
+}
+
+.api-error--compact .api-error-content h2 {
+  margin-bottom: 5px;
+  font-size: 0.9rem;
+}
+
+.api-error--compact .api-error-content p {
+  font-size: 0.75rem;
+}
+
+.api-error--compact .api-error-retry {
+  margin-top: 9px;
+  padding: 6px 10px;
+  font-size: 0.75rem;
+}

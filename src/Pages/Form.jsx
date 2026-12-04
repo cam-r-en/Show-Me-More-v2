@@ -2,6 +2,7 @@ import React, { useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import FORM_OPTIONS from "../Components/form.js";
 import { fetchSearchSuggestions } from "../Components/itemResults/apiFetcher.js";
+import ApiError from "../Components/ApiError.jsx";
 import "./Form.css";
 
 export default function Form() {
@@ -18,6 +19,7 @@ export default function Form() {
     searched: false,
     error: "",
   });
+  const [suggestionRetryCount, setSuggestionRetryCount] = useState(0);
   // Track checkbox selections grouped by field ID (e.g., { genreTitles: [...], length: [...] })
   const [selectedCheckboxes, setSelectedCheckboxes] = useState({});
   const [error, setError] = useState("");
@@ -88,7 +90,7 @@ export default function Form() {
       active = false;
       clearTimeout(timeoutId);
     };
-  }, [suggestionType, textInput]);
+  }, [suggestionType, textInput, suggestionRetryCount]);
 
   // Updates local text input state and clears any active error messages
   const handleInputChange = (event) => {
@@ -387,9 +389,13 @@ export default function Form() {
                           )}
                           {!currentSuggestionState.loading &&
                             currentSuggestionState.error && (
-                            <p className="suggestionMessage" role="alert">
-                              {currentSuggestionState.error}
-                            </p>
+                            <ApiError
+                              error={currentSuggestionState.error}
+                              compact
+                              onRetry={() =>
+                                setSuggestionRetryCount((count) => count + 1)
+                              }
+                            />
                           )}
                           {!currentSuggestionState.loading &&
                             !currentSuggestionState.error &&
@@ -419,6 +425,11 @@ export default function Form() {
                                     <img
                                       src={suggestion.imageUrl}
                                       alt=""
+                                      className={
+                                        suggestion.type === "artist"
+                                          ? "artistImage"
+                                          : undefined
+                                      }
                                     />
                                   ) : (
                                     <span
@@ -438,7 +449,9 @@ export default function Form() {
                             currentSuggestionState.searched &&
                             currentSuggestionState.items.length === 0 && (
                               <p className="suggestionMessage">
-                                No matching items found.
+                                {suggestionType === "album"
+                                  ? "No matching albums found. Check the spelling and try including both the album title and artist."
+                                  : "No matching items found. Check the spelling or try a different search."}
                               </p>
                             )}
                         </div>

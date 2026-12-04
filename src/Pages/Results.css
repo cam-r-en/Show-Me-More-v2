@@ -278,6 +278,12 @@
   border: 1px solid rgba(255, 255, 255, 0.1);
   border-radius: 8px;
   object-fit: cover;
+  object-position: center;
+}
+
+.r-card img.artistImage {
+  object-fit: cover;
+  object-position: center;
 }
 
 .sourceItemCard.r-card img {

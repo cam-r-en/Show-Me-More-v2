@@ -6,6 +6,7 @@ import {
 import { getSpotifyAccessToken } from "../homeAPI.js";
 import {
   fetchSpotifyAlbumTracks,
+  fetchWikipediaArtistSummary,
   fetchWikipediaSummary,
   lookupItunes,
   searchItunes as searchItunesPage,
@@ -118,6 +119,7 @@ function getAlbumTrack(track, albumArtist) {
 // display-ready object that the modal can render consistently.
 export function useItemDetails(item) {
   const [extraDetails, setExtraDetails] = useState(null);
+  const [loadedItemIdentity, setLoadedItemIdentity] = useState(null);
   // Tag fetched data with the selected item so an old request cannot leak into a new modal.
   const itemIdentity = item
     ? `${item.type || item.mediaType || ""}:${item.id ?? item.slug ?? item.name ?? item.title}`
@@ -127,6 +129,7 @@ export function useItemDetails(item) {
     // Prevent an older request from updating state after the item changes or modal closes.
     let isMounted = true;
     if (!item) return;
+    const pendingRequests = [];
     const updateExtraDetails = (details) => {
       if (!isMounted) return;
       setExtraDetails((previous) => ({
@@ -151,34 +154,40 @@ export function useItemDetails(item) {
     // RAWG is the source of detailed game metadata.
     if (resolvedType === "game") {
       const gameSlug = item.slug || itemName.toLowerCase().replace(/[^a-z0-9]+/g, "-");
-      fetch(`https://api.rawg.io/api/games/${encodeURIComponent(gameSlug)}?key=${RAWG_API_KEY}`)
-        .then((res) => res.json())
-        .then((game) => {
-          if (!isMounted || !game?.id) return;
-          updateExtraDetails({
-            tags: (game.tags || []).map((t) => (typeof t === "string" ? t : t.name)),
-            followers: game.added ? `${Number(game.added).toLocaleString()} players` : null,
-            bio: game.description_raw ? game.description_raw.replace(/<a\b[^>]*>(.*?)<\/a>/gi, "").trim() : null,
-            developers: game.developers?.map((d) => d.name).join(", ") || null,
-            esrbRating: game.esrb_rating?.name || null,
-            userRating: game.rating ? `${game.rating}/5` : null,
-          });
-        })
-        .catch((err) => console.error("Error fetching game info:", err));
+      pendingRequests.push(
+        fetch(`https://api.rawg.io/api/games/${encodeURIComponent(gameSlug)}?key=${RAWG_API_KEY}`)
+          .then((res) => res.json())
+          .then((game) => {
+            if (!isMounted || !game?.id) return;
+            updateExtraDetails({
+              tags: (game.tags || []).map((t) => (typeof t === "string" ? t : t.name)),
+              followers: game.added ? `${Number(game.added).toLocaleString()} players` : null,
+              bio: game.description_raw ? game.description_raw.replace(/<a\b[^>]*>(.*?)<\/a>/gi, "").trim() : null,
+              developers: game.developers?.map((d) => d.name).join(", ") || null,
+              esrbRating: game.esrb_rating?.name || null,
+              userRating: game.rating ? `${game.rating}/5` : null,
+            });
+          })
+          .catch((err) => console.error("Error fetching game info:", err)),
+      );
       if (item.id !== undefined && item.id !== null) {
         // Fetch related entries separately from RAWG's metadata for the selected game.
-        fetchGameSeriesResults(item.id, itemName)
-          .then((seriesGames) => updateExtraDetails({ seriesGames }))
-          .catch((err) => console.error("Error fetching game series:", err));
+        pendingRequests.push(
+          fetchGameSeriesResults(item.id, itemName)
+            .then((seriesGames) => updateExtraDetails({ seriesGames }))
+            .catch((err) => console.error("Error fetching game series:", err)),
+        );
       }
     } else if (resolvedType === "console") {
       // Use every platform ID in the family (for example, all PlayStation generations).
       const platformIds = item.platformIds || (item.id ? [item.id] : []);
-      fetchPopularConsoleExclusives(platformIds)
-        .then((exclusiveGames) => updateExtraDetails({ exclusiveGames }))
-        .catch((err) =>
-          console.error("Error fetching console exclusive games:", err),
-        );
+      pendingRequests.push(
+        fetchPopularConsoleExclusives(platformIds)
+          .then((exclusiveGames) => updateExtraDetails({ exclusiveGames }))
+          .catch((err) =>
+            console.error("Error fetching console exclusive games:", err),
+          ),
+      );
     // Wikipedia provides descriptions for genre cards.
     } else if (["genre", "tag", "category"].includes(resolvedType)) {
       const genreDescription =
@@ -190,33 +199,36 @@ export function useItemDetails(item) {
           rb: "Rhythm and blues",
         }[normalizeMusicName(itemName)];
         const wikiGenreName = genreAlias || itemName;
-        withLoggedFallback(
-          fetchWikipediaSummary(
-            genreAlias ? wikiGenreName : `${wikiGenreName} music`,
-            wikiGenreName,
-          ),
-          "Error fetching genre description:",
-          {},
-        ).then((details) => updateExtraDetails(details));
+        pendingRequests.push(
+          withLoggedFallback(
+            fetchWikipediaSummary(
+              genreAlias ? wikiGenreName : `${wikiGenreName} music`,
+              wikiGenreName,
+            ),
+            "Error fetching genre description:",
+            {},
+          ).then((details) => updateExtraDetails(details)),
+        );
       }
     // iTunes supplies album metadata; Wikipedia supplies a linked description.
     } else if (resolvedType === "album" || resolvedType === "music") {
       const creatorName = item.creator || item.artist || item.subtitle || "";
       const searchTerm = `${creatorName} ${itemName}`.trim();
-      Promise.all([
-        item.collectionId
-          ? Promise.resolve([])
-          : withLoggedFallback(
-              searchItunes("album", searchTerm),
-              "Error fetching album metadata:",
-              [],
-            ),
-        withLoggedFallback(
-          fetchWikipediaSummary(searchTerm, itemName, creatorName),
-          "Error fetching album description:",
-          {},
-        ),
-      ]).then(async ([albums, wikiDetails]) => {
+      pendingRequests.push(
+        Promise.all([
+          item.collectionId
+            ? Promise.resolve([])
+            : withLoggedFallback(
+                searchItunes("album", searchTerm),
+                "Error fetching album metadata:",
+                [],
+              ),
+          withLoggedFallback(
+            fetchWikipediaSummary(searchTerm, itemName, creatorName),
+            "Error fetching album description:",
+            {},
+          ),
+        ]).then(async ([albums, wikiDetails]) => {
         if (!isMounted) return;
         const normalizedTitle = normalizeMusicName(itemName);
         const normalizedArtist = normalizeMusicName(creatorName);
@@ -366,21 +378,23 @@ export function useItemDetails(item) {
           tracklist,
           ...wikiDetails,
         });
-      });
+        }),
+      );
     // iTunes supplies artist genres and popular tracks/albums; Wikipedia supplies the bio.
     } else if (resolvedType === "artist") {
-      Promise.all([
-        withLoggedFallback(
-          searchItunes("musicArtist", itemName),
-          "Error fetching artist metadata:",
-          [],
-        ),
-        withLoggedFallback(
-          fetchWikipediaSummary(itemName, itemName),
-          "Error fetching artist description:",
-          {},
-        ),
-      ]).then(async ([artists, wikiDetails]) => {
+      pendingRequests.push(
+        Promise.all([
+          withLoggedFallback(
+            searchItunes("musicArtist", itemName),
+            "Error fetching artist metadata:",
+            [],
+          ),
+          withLoggedFallback(
+            fetchWikipediaArtistSummary(itemName),
+            "Error fetching artist description:",
+            {},
+          ),
+        ]).then(async ([artists, wikiDetails]) => {
         if (!isMounted) return;
         const artist =
           artists.find((candidate) =>
@@ -494,8 +508,20 @@ export function useItemDetails(item) {
           topAlbums,
           ...wikiDetails,
         });
-      });
+        }),
+      );
     }
+
+    Promise.allSettled(pendingRequests).then((results) => {
+      results.forEach((result) => {
+        if (result.status === "rejected") {
+          console.error("Error loading full-card content:", result.reason);
+        }
+      });
+      if (isMounted) {
+        setLoadedItemIdentity(itemIdentity);
+      }
+    });
 
     return () => {
       isMounted = false;
@@ -505,27 +531,31 @@ export function useItemDetails(item) {
   if (!item) return null;
   const currentExtraDetails =
     extraDetails?.itemIdentity === itemIdentity ? extraDetails : null;
+  const isLoading = loadedItemIdentity !== itemIdentity;
 
   // Preserve fields already on the item while letting fetched values fill in gaps.
   // Featured lists default to empty until this item's own requests finish.
   return {
-    ...item,
-    genres: currentExtraDetails?.tags?.length > 0 ? currentExtraDetails.tags : item.genres,
-    tags: currentExtraDetails?.tags?.length > 0 ? currentExtraDetails.tags : item.tags,
-    followers: currentExtraDetails?.followers || item.followers,
-    metricsCount: currentExtraDetails?.metricsCount || item.metricsCount,
-    bio: currentExtraDetails?.bio || item.summary || item.description || item.bio,
-    bioSourceUrl: currentExtraDetails?.bioSourceUrl || item.bioSourceUrl,
-    topTracks: currentExtraDetails?.topTracks || [],
-    topAlbums: currentExtraDetails?.topAlbums || [],
-    seriesGames: currentExtraDetails?.seriesGames || [],
-    exclusiveGames: currentExtraDetails?.exclusiveGames || [],
-    itemCount: currentExtraDetails?.itemCount || item.itemCount,
-    tracklist: currentExtraDetails?.tracklist || [],
-    length: currentExtraDetails?.length || item.length,
-    releaseDate: currentExtraDetails?.releaseDate || item.releaseDate,
-    developers: currentExtraDetails?.developers || item.developers || item.developer,
-    rating: currentExtraDetails?.userRating || item.rating,
-    esrbRating: currentExtraDetails?.esrbRating || item.esrbRating,
+    displayItem: {
+      ...item,
+      genres: currentExtraDetails?.tags?.length > 0 ? currentExtraDetails.tags : item.genres,
+      tags: currentExtraDetails?.tags?.length > 0 ? currentExtraDetails.tags : item.tags,
+      followers: currentExtraDetails?.followers || item.followers,
+      metricsCount: currentExtraDetails?.metricsCount || item.metricsCount,
+      bio: currentExtraDetails?.bio || item.summary || item.description || item.bio,
+      bioSourceUrl: currentExtraDetails?.bioSourceUrl || item.bioSourceUrl,
+      topTracks: currentExtraDetails?.topTracks || [],
+      topAlbums: currentExtraDetails?.topAlbums || [],
+      seriesGames: currentExtraDetails?.seriesGames || [],
+      exclusiveGames: currentExtraDetails?.exclusiveGames || [],
+      itemCount: currentExtraDetails?.itemCount || item.itemCount,
+      tracklist: currentExtraDetails?.tracklist || [],
+      length: currentExtraDetails?.length || item.length,
+      releaseDate: currentExtraDetails?.releaseDate || item.releaseDate,
+      developers: currentExtraDetails?.developers || item.developers || item.developer,
+      rating: currentExtraDetails?.userRating || item.rating,
+      esrbRating: currentExtraDetails?.esrbRating || item.esrbRating,
+    },
+    isLoading,
   };
 }

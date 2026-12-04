@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { fetchHomeContent, customImages } from "../Components/homeAPI.js";
 import FullCard from "../Components/fullCard/fullCard.jsx";
@@ -226,7 +226,7 @@ function CategoryBlock({ mainCategory, subcategories, customImages }) {
                     <img
                       src={getItemImage(item, customImages)}
                       alt={item.name}
-                      className="cardImage"
+                      className={`cardImage${item.type === "artist" ? " artistImage" : ""}`}
                       onError={(event) => {
                         event.currentTarget.onerror = null;
                         event.currentTarget.src = getFallbackItemImage(item);
@@ -267,6 +267,9 @@ function CategoryBlock({ mainCategory, subcategories, customImages }) {
  * navigation buttons, and dynamically maps out category blocks.
  */
 export default function Home() {
+  const backgroundVideoRef = useRef(null);
+  const introVideoRef = useRef(null);
+
   // State storing multi-domain content categories (music, games, etc.)
   const [category, setCategory] = useState({
     music: { genres: [], albums: [], artists: [] },
@@ -278,6 +281,78 @@ export default function Home() {
     fetchHomeContent()
       .then((data) => setCategory(data))
       .catch((err) => console.error("Fetch error:", err));
+  }, []);
+
+  useEffect(() => {
+    const backgroundVideo = backgroundVideoRef.current;
+    const introVideo = introVideoRef.current;
+    if (!backgroundVideo || !introVideo) return;
+    let backgroundWaiting = false;
+
+    const syncIntroVideo = () => {
+      if (backgroundVideo.readyState < 1 || introVideo.readyState < 1) return;
+
+      const drift = introVideo.currentTime - backgroundVideo.currentTime;
+      if (Math.abs(drift) > 0.3) {
+        introVideo.currentTime = backgroundVideo.currentTime;
+        introVideo.playbackRate = backgroundVideo.playbackRate;
+      } else {
+        introVideo.playbackRate = Math.max(
+          0.95,
+          Math.min(1.05, backgroundVideo.playbackRate - drift * 0.1),
+        );
+      }
+
+      if (backgroundVideo.paused || backgroundWaiting) {
+        if (!introVideo.paused) introVideo.pause();
+      } else if (introVideo.paused && introVideo.readyState >= 2) {
+        introVideo.play().catch((error) => {
+          console.warn("Could not keep the intro video in sync:", error);
+        });
+      }
+    };
+
+    const syncEvents = [
+      "loadedmetadata",
+      "timeupdate",
+      "seeking",
+      "seeked",
+      "play",
+      "pause",
+      "ratechange",
+      "canplay",
+    ];
+    syncEvents.forEach((event) => {
+      backgroundVideo.addEventListener(event, syncIntroVideo);
+      introVideo.addEventListener(event, syncIntroVideo);
+    });
+
+    const pauseIntroWhileBackgroundBuffers = () => {
+      backgroundWaiting = true;
+      introVideo.pause();
+    };
+    const resumeIntroWithBackground = () => {
+      backgroundWaiting = false;
+      syncIntroVideo();
+    };
+    backgroundVideo.addEventListener(
+      "waiting",
+      pauseIntroWhileBackgroundBuffers,
+    );
+    backgroundVideo.addEventListener("playing", resumeIntroWithBackground);
+    syncIntroVideo();
+
+    return () => {
+      syncEvents.forEach((event) => {
+        backgroundVideo.removeEventListener(event, syncIntroVideo);
+        introVideo.removeEventListener(event, syncIntroVideo);
+      });
+      backgroundVideo.removeEventListener(
+        "waiting",
+        pauseIntroWhileBackgroundBuffers,
+      );
+      backgroundVideo.removeEventListener("playing", resumeIntroWithBackground);
+    };
   }, []);
 
   return (
@@ -298,7 +373,14 @@ export default function Home() {
 
       {/* Background Video Intro Section */}
       <div className="video-intro">
-        <video className="bg-video" autoPlay loop muted playsInline>
+        <video
+          ref={backgroundVideoRef}
+          className="bg-video"
+          autoPlay
+          loop
+          muted
+          playsInline
+        >
           <source
             src={`${import.meta.env.BASE_URL}imgs/SMM.mov`}
             type="video/mp4"
@@ -317,7 +399,14 @@ export default function Home() {
           </Link>
         </div>
         <div className="introVideoFrame">
-          <video className="introVideo" autoPlay loop muted playsInline>
+          <video
+            ref={introVideoRef}
+            className="introVideo"
+            autoPlay
+            loop
+            muted
+            playsInline
+          >
             <source
               src={`${import.meta.env.BASE_URL}imgs/SMM.mov`}
               type="video/mp4"
