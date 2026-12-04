@@ -409,7 +409,7 @@ export default function Home() {
           playsInline
         >
           <source
-            src={`${import.meta.env.BASE_URL}imgs/SMM.mov`}
+            src={`${import.meta.env.BASE_URL}imgs/SMM.mp4`}
             type="video/mp4"
           />
         </video>
@@ -436,7 +436,7 @@ export default function Home() {
               playsInline
             >
               <source
-                src={`${import.meta.env.BASE_URL}imgs/SMM.mov`}
+                src={`${import.meta.env.BASE_URL}imgs/SMM.mp4`}
                 type="video/mp4"
               />
             </video>
