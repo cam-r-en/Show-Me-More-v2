@@ -101,7 +101,6 @@ const ESRB_SLUGS = {
   "e10 everyone 10": "everyone-10-plus",
   "t teen": "teen",
   "m mature": "mature",
-  "ao adults only": "adults-only",
 };
 
 const DEVELOPER_ALIASES = {
@@ -118,6 +117,51 @@ function normalizeForComparison(value) {
   return String(value || "")
     .toLowerCase()
     .replace(/[^a-z0-9]/g, "");
+}
+
+function getSelectedEsrbRatings(ageRatings, includeAdultOnlyGames = false) {
+  const selectedRatings = ageRatings
+    .filter(isSelected)
+    .map((rating) =>
+      ESRB_SLUGS[
+        String(rating)
+          .toLowerCase()
+          .replace(/[()+]/g, "")
+          .replace(/\s+/g, " ")
+          .trim()
+      ],
+    )
+    .filter(Boolean);
+  if (
+    includeAdultOnlyGames &&
+    selectedRatings.length > 0 &&
+    !selectedRatings.includes("adults-only")
+  ) {
+    selectedRatings.push("adults-only");
+  }
+  return [...new Set(selectedRatings)];
+}
+
+function normalizeEsrbRating(rating) {
+  const normalized = normalizeForComparison(rating);
+  return normalized === "everyone10" ? "everyone10plus" : normalized;
+}
+
+function getRequestedEsrbRatings(request) {
+  const queries = request.queries || [request.params || {}];
+  return new Set(
+    queries
+      .flatMap((params) => String(params.esrb_rating || "").split(","))
+      .filter(Boolean)
+      .map(normalizeEsrbRating),
+  );
+}
+
+function matchesSelectedEsrbRating(game, selectedRatings) {
+  if (selectedRatings.size === 0) return true;
+
+  const rating = game.esrb_rating?.slug || game.esrb_rating?.name || game.esrbRating;
+  return rating && selectedRatings.has(normalizeEsrbRating(rating));
 }
 
 // Keep meaningful franchise words, but ignore punctuation, edition labels, and sequel numbers.
@@ -158,6 +202,7 @@ function isLikelySameGameSeries(baseTitleTokens, candidateTitle) {
 // RAWG exposes this rating in a nested object, while formatted items use a flat field.
 function isAdultsOnlyGame(game) {
   const esrbName =
+    game.esrb_rating?.slug ||
     game.esrb_rating?.name ||
     game.esrbRating ||
     "";
@@ -165,8 +210,7 @@ function isAdultsOnlyGame(game) {
 }
 
 // RAWG often has no ESRB rating for explicit games, so also check titles and content tags.
-function isAdultContentGame(game) {
-  if (isAdultsOnlyGame(game)) return true;
+function hasExplicitAdultContentHints(game) {
   if (EXPLICIT_ADULT_TITLE_PATTERN.test(game.name || "")) return true;
   return (game.tags || []).some((tag) => {
     const tagValues =
@@ -274,7 +318,10 @@ async function getGameFilters(searchData) {
   const selectedGenres = genres.filter(isSelected);
   const selectedPlatforms = platforms.filter(isSelected);
   const selectedDevelopers = developers.filter(isSelected);
-  const selectedAgeRatings = ageRatings.filter(isSelected);
+  const selectedEsrbRatings = getSelectedEsrbRatings(
+    ageRatings,
+    searchData.includeAdultOnlyGames,
+  );
 
   // Expand a family label such as PlayStation into all its RAWG platform IDs.
   const platformQueries = selectedPlatforms.flatMap((platform) => {
@@ -294,21 +341,11 @@ async function getGameFilters(searchData) {
     const ids = PLATFORM_IDS[family];
     return ids?.length ? [{ platforms: [...new Set(ids)].join(",") }] : [];
   });
-  const esrbRatings = selectedAgeRatings
-    .map((rating) =>
-      ESRB_SLUGS[
-        rating
-          .toLowerCase()
-          .replace(/[()+]/g, "")
-          .replace(/\s+/g, " ")
-          .trim()
-      ],
-    )
-    .filter(Boolean);
-
   // Apply shared filters to every generated query; leave ESRB unset for "Any".
   const params = {};
-  if (esrbRatings.length) params.esrb_rating = [...new Set(esrbRatings)].join(",");
+  if (selectedEsrbRatings.length) {
+    params.esrb_rating = [...new Set(selectedEsrbRatings)].join(",");
+  }
   params.exclude_additions = true;
   params.ordering = "-added";
 
@@ -449,12 +486,16 @@ async function fetchGamePage(request, page) {
   });
   const nextRequest = { ...request, queryStates: nextQueryStates };
   const pages = responses.filter(Boolean);
+  const selectedEsrbRatings = getRequestedEsrbRatings(request);
 
   const uniqueGames = new Map();
   pages.forEach((data) => {
     (data.results || []).forEach((game) => {
-      // Hide explicit adult content unless the user explicitly opted into Adults Only.
-      if (!request.allowAdultsOnly && isAdultContentGame(game)) return;
+      if (!matchesSelectedEsrbRating(game, selectedEsrbRatings)) return;
+
+      const isAdultOnly = isAdultsOnlyGame(game);
+      if (isAdultOnly && !request.includeAdultOnlyGames) return;
+      if (!isAdultOnly && hasExplicitAdultContentHints(game)) return;
 
       if (
         request.exclusivePlatformIds &&
@@ -511,18 +552,13 @@ async function fetchSearchResults(searchData) {
     : searchData.query || "";
   const queries = await getGameFilters(searchData);
   const searchTerm = query.trim();
-  const selectedAgeRatings =
-    searchData.ageRatings || searchData.ageRating || [];
-  // Adults Only games are hidden by default and included only after an explicit selection.
-  const allowAdultsOnly = selectedAgeRatings.some((rating) =>
-    normalizeForComparison(rating).includes("adultsonly"),
-  );
+  const includeAdultOnlyGames = Boolean(searchData.includeAdultOnlyGames);
 
   const request = {
     queries: queries.map((params) =>
       searchTerm ? { ...params, search: searchTerm } : params,
     ),
-    allowAdultsOnly,
+    includeAdultOnlyGames,
   };
   const data = await fetchGamePage(request, 1);
   return data.results?.length
@@ -571,9 +607,11 @@ async function fetchConsoleResults(searchData) {
 
   const ageRatings =
     searchData.ageRatings || searchData.ageRating || [];
-  const allowAdultsOnly = ageRatings.some((rating) =>
-    normalizeForComparison(rating).includes("adultsonly"),
+  const selectedEsrbRatings = getSelectedEsrbRatings(
+    ageRatings,
+    searchData.includeAdultOnlyGames,
   );
+  const includeAdultOnlyGames = Boolean(searchData.includeAdultOnlyGames);
 
   // Each selected family gets its own group so results stay clearly attributed.
   return Promise.all(
@@ -582,11 +620,14 @@ async function fetchConsoleResults(searchData) {
       const request = {
         params: {
           platforms: platformIds.join(","),
+          ...(selectedEsrbRatings.length
+            ? { esrb_rating: selectedEsrbRatings.join(",") }
+            : {}),
           exclude_additions: true,
           ordering: "-added",
         },
         exclusivePlatformIds: platformIds,
-        allowAdultsOnly,
+        includeAdultOnlyGames,
       };
       const data = await fetchExclusiveConsoleBatch(request, 1);
       if (!data.results.length && !data.hasMore) return null;
@@ -610,6 +651,7 @@ async function fetchExclusiveConsoleBatch(
   // RAWG's platform filter includes multi-platform games, so scan popular pages and
   // keep only titles whose complete platform list belongs to the selected family.
   const results = new Map();
+  const selectedEsrbRatings = getRequestedEsrbRatings(request);
   let page = startPage;
   let pagesScanned = 0;
   let hasMore = true;
@@ -626,7 +668,10 @@ async function fetchExclusiveConsoleBatch(
 
     for (const game of data.results || []) {
       if (results.size >= targetCount) break;
-      if (!request.allowAdultsOnly && isAdultsOnlyGame(game)) continue;
+      if (!matchesSelectedEsrbRating(game, selectedEsrbRatings)) continue;
+      const isAdultOnly = isAdultsOnlyGame(game);
+      if (isAdultOnly && !request.includeAdultOnlyGames) continue;
+      if (!isAdultOnly && hasExplicitAdultContentHints(game)) continue;
       if (!isGameExclusiveToPlatforms(game, request.exclusivePlatformIds)) continue;
       results.set(String(game.id), game);
     }
@@ -657,7 +702,7 @@ export async function fetchPopularConsoleExclusives(platformIds) {
       ordering: "-added",
     },
     exclusivePlatformIds: allowedPlatformIds,
-    allowAdultsOnly: false,
+    includeAdultOnlyGames: false,
   };
   const data = await fetchExclusiveConsoleBatch(request, 1, 5);
   return data.results.map(formatGame);
@@ -756,11 +801,25 @@ async function fetchSimilarTitles(searchData) {
             exclude_additions: true,
             ordering: "-rating",
           }));
+      const selectedAgeRatings =
+        searchData.ageRatings || searchData.ageRating || [];
+      const includeAdultOnlyGames = Boolean(searchData.includeAdultOnlyGames);
+      const selectedEsrbRatings = getSelectedEsrbRatings(
+        selectedAgeRatings,
+        includeAdultOnlyGames,
+      );
+      const filteredCandidateQueries = candidateQueries.map((params) => ({
+        ...params,
+        ...(selectedEsrbRatings.length
+          ? { esrb_rating: selectedEsrbRatings.join(",") }
+          : {}),
+      }));
 
       const request = {
-        queries: candidateQueries,
+        queries: filteredCandidateQueries,
         pageSize: 20,
         similarity: { gameId: details.id, tags, genres },
+        includeAdultOnlyGames,
       };
       if (!candidateQueries.length) {
         const group = createGroup(

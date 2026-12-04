@@ -22,6 +22,7 @@ export default function Form() {
   const [suggestionRetryCount, setSuggestionRetryCount] = useState(0);
   // Track checkbox selections grouped by field ID (e.g., { genreTitles: [...], length: [...] })
   const [selectedCheckboxes, setSelectedCheckboxes] = useState({});
+  const [includeAdultOnlyGames, setIncludeAdultOnlyGames] = useState(false);
   const [error, setError] = useState("");
   const navigate = useNavigate();
 
@@ -39,6 +40,14 @@ export default function Form() {
     (field) => field.subfields && field.subfields[subfield],
   );
   const selectedSubFieldData = subfieldSource?.subfields[subfield];
+  const selectedAgeRatings = selectedCheckboxes.ageRating || [];
+  const showAdultOnlyOption =
+    category === "Games" &&
+    (selectedAgeRatings.some((rating) =>
+      ["M (Mature)", "Any"].includes(rating),
+    ) ||
+      (selectedCheckboxes.favoriteGenres || []).includes("Any") ||
+      (subcategory === "titles" && subfield === "Similar Title"));
   const suggestionType = selectedSubFieldData?.find(
     (field) => field.type === "text",
   )?.suggestionType;
@@ -118,6 +127,10 @@ export default function Form() {
 
   // Scoped checkbox handler: manages selections independently per field ID
   const handleCheckboxChange = (fieldId, option) => {
+    if (fieldId === "ageRating" || fieldId === "favoriteGenres") {
+      setIncludeAdultOnlyGames(false);
+    }
+
     setSelectedCheckboxes((prev) => {
       const currentFieldSelections = prev[fieldId] || [];
       const clearOptions = ["Doesn't Matter", "Any"];
@@ -206,6 +219,8 @@ export default function Form() {
           : selectedCheckboxes.consoleTitles || []),
         developers: selectedCheckboxes.preferrableDevelopers || [],
         ageRatings: selectedCheckboxes.ageRating || [],
+        includeAdultOnlyGames:
+          showAdultOnlyOption && includeAdultOnlyGames,
       },
     });
   };
@@ -238,6 +253,7 @@ export default function Form() {
                   setQuery([]);
                   setTextInput("");
                   setSelectedCheckboxes({});
+                  setIncludeAdultOnlyGames(false);
                   setError("");
                 }}
               />
@@ -264,6 +280,7 @@ export default function Form() {
                       setQuery([]);
                       setTextInput("");
                       setSelectedCheckboxes({});
+                      setIncludeAdultOnlyGames(false);
                       setError("");
                     }}
                   />
@@ -310,6 +327,7 @@ export default function Form() {
                           checked={subfield === option}
                           onChange={(e) => {
                             setSubField(e.target.value);
+                            setIncludeAdultOnlyGames(false);
                             setError("");
                           }}
                         />
@@ -464,6 +482,25 @@ export default function Form() {
                 )}
               </div>
             ))}
+          </div>
+        )}
+
+        {showAdultOnlyOption && (
+          <div className="adultOnlyOption">
+            <label>
+              <input
+                type="checkbox"
+                checked={includeAdultOnlyGames}
+                onChange={(event) =>
+                  setIncludeAdultOnlyGames(event.target.checked)
+                }
+              />
+              Include Adult Only Games?
+            </label>
+            <p>
+              Off by default. Turn this on to include games with an Adults Only
+              rating.
+            </p>
           </div>
         )}
 

@@ -22,6 +22,8 @@ const patchNoteSections = [
     updates: [
       "Refined Similar Title recommendations to emphasize shared game tags and reduce weak matches.",
       "Exclude explicitly adult game content by default.",
+      "Applied selected ESRB ratings as strict result filters across game, similar-title, and console-exclusive searches.",
+      "Added an opt-in control for Adult Only games when choosing Mature or Any ratings, or searching for similar titles.",
       "Added console-family exclusive searches, including separate results for selected consoles and Mobile discovery.",
       "Added related games to game details and popular exclusive games to console details.",
       "Added fallback artwork for games that do not have a usable image.",

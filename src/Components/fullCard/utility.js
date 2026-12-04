@@ -141,6 +141,35 @@ export const toPlainText = (value, firstParagraph = false) => {
   return `${excerpt.slice(0, wordBoundary).trimEnd().replace(/[.,!?;:]+$/, "")}...`;
 };
 
+const formatDisplayDate = (value) => {
+  const match = String(value).match(
+    /^(\d{4})-(\d{1,2})-(\d{1,2})(?:[T\s].*)?$/,
+  );
+  if (!match) return value;
+
+  const [, yearText, monthText, dayText] = match;
+  const year = Number(yearText);
+  const month = Number(monthText);
+  const day = Number(dayText);
+  const date = new Date(0);
+  date.setUTCHours(0, 0, 0, 0);
+  date.setUTCFullYear(year, month - 1, day);
+  if (
+    date.getUTCFullYear() !== year ||
+    date.getUTCMonth() !== month - 1 ||
+    date.getUTCDate() !== day
+  ) {
+    return value;
+  }
+
+  return new Intl.DateTimeFormat("en-US", {
+    month: "long",
+    day: "numeric",
+    year: "numeric",
+    timeZone: "UTC",
+  }).format(date);
+};
+
 // Build a consistent list of modal details from the fields each provider returns.
 export const getItemDetails = (item) => {
   if (!item) return [];
@@ -187,7 +216,10 @@ export const getItemDetails = (item) => {
   }
 
   if (item.releaseDate || item.year || item.released) {
-    addDetail("Released", item.releaseDate || item.year || item.released);
+    addDetail(
+      "Released",
+      formatDisplayDate(item.releaseDate || item.year || item.released),
+    );
   }
 
   // Use the most relevant available score, rather than showing multiple score types.

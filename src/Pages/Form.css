@@ -175,6 +175,40 @@
   color: #a7e4af;
 }
 
+.adultOnlyOption {
+  display: grid;
+  gap: 8px;
+  margin-top: 12px;
+  padding: 14px 16px;
+  border: 1px solid rgba(105, 199, 121, 0.32);
+  border-radius: 12px;
+  background: rgba(17, 23, 19, 0.86);
+  color: #dce5dd;
+}
+
+.adultOnlyOption label {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  color: #a7e4af;
+  font-family: "Silkscreen", sans-serif;
+  cursor: pointer;
+}
+
+.adultOnlyOption input {
+  width: 18px;
+  height: 18px;
+  accent-color: #69c779;
+}
+
+.adultOnlyOption p {
+  margin: 0;
+  color: #b7c2b9;
+  font-family: "Roboto", sans-serif;
+  font-size: 0.9rem;
+  line-height: 1.5;
+}
+
 input[type="radio"] {
   width: 16px;
   height: 16px;
