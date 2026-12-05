@@ -50,8 +50,6 @@ _3. RAWG_
 ## Soon To Be Added:
 - [ ] More Media (Books, TV, Movies, etc.)
 - [ ] Proper backend so music images can properly appear
-- [ ] Fix video playback of framerate drops
-- [ ] Loading feature for card content that hasn't loaded
 
 # React + Vite
 
