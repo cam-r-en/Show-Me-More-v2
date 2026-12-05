@@ -17,6 +17,17 @@ const getResultImage = (item) =>
     item.imageUrl || (item.type === "game" ? FALLBACK_GAME_IMAGE : ""),
   );
 
+function getSelectedFilterValues(values) {
+  const options = Array.isArray(values) ? values : values ? [values] : [];
+  return [...new Set(
+    options
+      .filter(
+        (value) => value !== null && value !== undefined && value !== "",
+      )
+      .map(String),
+  )];
+}
+
 export default function Results() {
   const location = useLocation();
   const navigate = useNavigate();
@@ -125,6 +136,39 @@ export default function Results() {
 
   const isGrouped =
     Array.isArray(results) && results[0]?.subgenreName !== undefined;
+  const searchData = location.state || {};
+  const selectedGameFilters =
+    searchData.category === "Games"
+      ? [
+          {
+            label: "Genres",
+            values: getSelectedFilterValues(
+              searchData.genres || searchData.favoriteGenres,
+            ),
+          },
+          {
+            label: "Platforms",
+            values: getSelectedFilterValues(
+              searchData.platforms || searchData.preferrableConsole,
+            ),
+          },
+          {
+            label: "Developers / Publishers",
+            values: getSelectedFilterValues(
+              searchData.developers || searchData.preferrableDevelopers,
+            ),
+          },
+          {
+            label: "Age Ratings",
+            values: getSelectedFilterValues(
+              searchData.ageRatings || searchData.ageRating,
+            ),
+          },
+          ...(searchData.includeAdultOnlyGames
+            ? [{ label: "Adults Only Games", values: ["Included"] }]
+            : []),
+        ].filter((filter) => filter.values.length > 0)
+      : [];
 
   // Handle fetching more items
   const handleLoadMore = async (groupIndex) => {
@@ -251,6 +295,23 @@ export default function Results() {
           {"<-"} Let's Try Something Different
         </Link>
       </div>
+
+      {selectedGameFilters.length > 0 && (
+        <section
+          className="game-filter-summary"
+          aria-label="Selected game filters"
+        >
+          <h3>Filters You Chose</h3>
+          <div className="game-filter-list">
+            {selectedGameFilters.map((filter) => (
+              <div className="game-filter-detail" key={filter.label}>
+                <h4>{filter.label}</h4>
+                <p>{filter.values.join(", ")}</p>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
 
       {/* Grouped Subgenres */}
       {results.length === 0 ? (<p className="no-results"> No results found. </p>)

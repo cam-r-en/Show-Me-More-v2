@@ -119,8 +119,8 @@ function normalizeForComparison(value) {
     .replace(/[^a-z0-9]/g, "");
 }
 
-function getSelectedEsrbRatings(ageRatings, includeAdultOnlyGames = false) {
-  const selectedRatings = ageRatings
+function getSelectedEsrbRatings(ageRatings) {
+  return ageRatings
     .filter(isSelected)
     .map((rating) =>
       ESRB_SLUGS[
@@ -132,14 +132,17 @@ function getSelectedEsrbRatings(ageRatings, includeAdultOnlyGames = false) {
       ],
     )
     .filter(Boolean);
-  if (
-    includeAdultOnlyGames &&
-    selectedRatings.length > 0 &&
-    !selectedRatings.includes("adults-only")
-  ) {
-    selectedRatings.push("adults-only");
-  }
-  return [...new Set(selectedRatings)];
+}
+
+function addAdultOnlyQueries(queries, includeAdultOnlyGames) {
+  if (!includeAdultOnlyGames) return queries;
+  return [
+    ...queries,
+    ...queries.map((params) => ({
+      ...params,
+      esrb_rating: "adults-only",
+    })),
+  ];
 }
 
 function normalizeEsrbRating(rating) {
@@ -148,6 +151,16 @@ function normalizeEsrbRating(rating) {
 }
 
 function getRequestedEsrbRatings(request) {
+  if (Array.isArray(request.selectedEsrbRatings)) {
+    const selectedRatings = new Set(
+      request.selectedEsrbRatings.map(normalizeEsrbRating),
+    );
+    if (selectedRatings.size > 0 && request.includeAdultOnlyGames) {
+      selectedRatings.add(normalizeEsrbRating("adults-only"));
+    }
+    return selectedRatings;
+  }
+
   const queries = request.queries || [request.params || {}];
   return new Set(
     queries
@@ -320,7 +333,6 @@ async function getGameFilters(searchData) {
   const selectedDevelopers = developers.filter(isSelected);
   const selectedEsrbRatings = getSelectedEsrbRatings(
     ageRatings,
-    searchData.includeAdultOnlyGames,
   );
 
   // Expand a family label such as PlayStation into all its RAWG platform IDs.
@@ -555,8 +567,14 @@ async function fetchSearchResults(searchData) {
   const includeAdultOnlyGames = Boolean(searchData.includeAdultOnlyGames);
 
   const request = {
-    queries: queries.map((params) =>
-      searchTerm ? { ...params, search: searchTerm } : params,
+    queries: addAdultOnlyQueries(
+      queries.map((params) =>
+        searchTerm ? { ...params, search: searchTerm } : params,
+      ),
+      includeAdultOnlyGames,
+    ),
+    selectedEsrbRatings: getSelectedEsrbRatings(
+      searchData.ageRatings || searchData.ageRating || [],
     ),
     includeAdultOnlyGames,
   };
@@ -609,7 +627,6 @@ async function fetchConsoleResults(searchData) {
     searchData.ageRatings || searchData.ageRating || [];
   const selectedEsrbRatings = getSelectedEsrbRatings(
     ageRatings,
-    searchData.includeAdultOnlyGames,
   );
   const includeAdultOnlyGames = Boolean(searchData.includeAdultOnlyGames);
 
@@ -806,7 +823,6 @@ async function fetchSimilarTitles(searchData) {
       const includeAdultOnlyGames = Boolean(searchData.includeAdultOnlyGames);
       const selectedEsrbRatings = getSelectedEsrbRatings(
         selectedAgeRatings,
-        includeAdultOnlyGames,
       );
       const filteredCandidateQueries = candidateQueries.map((params) => ({
         ...params,
@@ -817,6 +833,7 @@ async function fetchSimilarTitles(searchData) {
 
       const request = {
         queries: filteredCandidateQueries,
+        selectedEsrbRatings,
         pageSize: 20,
         similarity: { gameId: details.id, tags, genres },
         includeAdultOnlyGames,
