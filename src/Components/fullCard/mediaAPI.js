@@ -581,11 +581,18 @@ export async function fetchDeezerArtistImage(artistName) {
             candidate.name &&
             normalizeMusicName(candidate.name) === cacheKey,
         );
+        const imageUrls = [
+          artist?.picture_xl,
+          artist?.picture_big,
+          artist?.picture_medium,
+        ];
         return (
-          artist?.picture_big ||
-          artist?.picture_xl ||
-          artist?.picture_medium ||
-          ""
+          imageUrls.find(
+            (imageUrl) =>
+              imageUrl &&
+              !/\/images\/artist\/\//i.test(imageUrl) &&
+              !/2a96cbd8b46e442fc41c2b86b821562f/i.test(imageUrl),
+          ) || ""
         );
       })
       .catch((error) => {

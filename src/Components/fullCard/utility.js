@@ -96,10 +96,22 @@ export const getFallbackItemImage = (item) => {
   return FALLBACK_ALBUM_IMAGE;
 };
 
+// Apple artwork URLs include the requested thumbnail size in the path.
+export const getHighResolutionArtworkUrl = (imageUrl) => {
+  if (
+    typeof imageUrl !== "string" ||
+    !/\.mzstatic\.com\//i.test(imageUrl)
+  ) {
+    return imageUrl || "";
+  }
+
+  return imageUrl.replace(/\/\d+x\d+bb(?=[./-])/i, "/1000x1000bb");
+};
+
 // Support image fields used by the different APIs; games use the shared local fallback.
 export const getItemImage = (item, customImages = {}) => {
   if (!item) return FALLBACK_ALBUM_IMAGE;
-  return (
+  const imageUrl =
     customImages[item.name] ||
     item.imageUrl ||
     item.image ||
@@ -109,8 +121,8 @@ export const getItemImage = (item, customImages = {}) => {
     item.images?.[0]?.url ||
     item.background_image ||
     item.image_background ||
-    getFallbackItemImage(item)
-  );
+    getFallbackItemImage(item);
+  return getHighResolutionArtworkUrl(imageUrl);
 };
 
 // Convert seconds to a compact duration for display in the modal.

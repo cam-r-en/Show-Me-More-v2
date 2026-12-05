@@ -8,11 +8,14 @@ import {
 import ApiError from "../Components/ApiError.jsx";
 import FullCard from "../Components/fullCard/fullCard.jsx";
 import { FALLBACK_GAME_IMAGE } from "../Components/itemResults/gameResults.js";
+import { getHighResolutionArtworkUrl } from "../Components/fullCard/utility.js";
 import "./Results.css";
 
 const PAGE_SIZE = 30; // Number of items fetched per "Load More" click
 const getResultImage = (item) =>
-  item.imageUrl || (item.type === "game" ? FALLBACK_GAME_IMAGE : "");
+  getHighResolutionArtworkUrl(
+    item.imageUrl || (item.type === "game" ? FALLBACK_GAME_IMAGE : ""),
+  );
 
 export default function Results() {
   const location = useLocation();
@@ -264,10 +267,19 @@ export default function Results() {
             : group.items;
 
           return (
-            <div key={groupKey} className="subgenre-group">
+            <div
+              key={groupKey}
+              className={`subgenre-group${group.kind === "same-title" ? " same-title-group" : ""}`}
+            >
               <h3 className="r-sub">
                 {group.heading || group.subgenreName.toUpperCase()}
               </h3>
+              {group.kind === "same-title" && (
+                <div className="same-title-intro">
+                  <span className="same-title-kicker">Title twins</span>
+                  <p>{group.description}</p>
+                </div>
+              )}
 
               {group.sourceItem && (
                 /* Show the exact searched card separately from the recommendations below it. */
@@ -322,7 +334,7 @@ export default function Results() {
                 {visibleItems.map((item, itemIndex) => (
                   <div
                     key={item.id || itemIndex}
-                    className="r-card"
+                    className={`r-card${group.kind === "same-title" ? " same-title-album-card" : ""}`}
                     onClick={() => setSelectedItem(item)}
                     style={{ cursor: "pointer" }}
                   >
@@ -339,50 +351,53 @@ export default function Results() {
                     )}
                     <div className="r-card-content">
                       <h4>{item.title}</h4>
+                      {group.kind === "same-title" && item.artist && (
+                        <p className="same-title-artist">by {item.artist}</p>
+                      )}
                     </div>
                   </div>
                 ))}
               </div>
 
               {/* Dynamic Load More / Out of Results Button */}
-              <div className="toggle-btn-container">
-                {loadMoreErrors[groupIndex] && (
-                  <ApiError
-                    error={loadMoreErrors[groupIndex]}
-                    compact
-                    onRetry={() => handleLoadMore(groupIndex)}
-                  />
-                )}
-                {/* Load More fetches another page; Show Less only hides already-loaded cards. */}
-                {group.items.length > initialItemCount && (
-                  <button
-                    className="toggle-more-btn"
-                    onClick={() =>
-                      setCollapsedGroups((prev) => ({
-                        ...prev,
-                        [groupIndex]: !isCollapsed,
-                      }))
-                    }
-                  >
-                    {isCollapsed ? "Show More Results ↓" : "Show Less ↑"}
-                  </button>
-                )}
-                {isExhausted ? (
-                  <p className="exhausted-text">
-                    End of the line!
-                  </p>
-                ) : (
-                  <button
-                    className="toggle-more-btn"
-                    onClick={() =>
-                      handleLoadMore(groupIndex)
-                    }
-                    disabled={isLoadingMore}
-                  >
-                    {isLoadingMore ? "Loading more..." : "Load More Results ↓"}
-                  </button>
-                )}
-              </div>
+              {group.kind !== "same-title" && (
+                <div className="toggle-btn-container">
+                  {loadMoreErrors[groupIndex] && (
+                    <ApiError
+                      error={loadMoreErrors[groupIndex]}
+                      compact
+                      onRetry={() => handleLoadMore(groupIndex)}
+                    />
+                  )}
+                  {/* Load More fetches another page; Show Less only hides already-loaded cards. */}
+                  {group.items.length > initialItemCount && (
+                    <button
+                      className="toggle-more-btn"
+                      onClick={() =>
+                        setCollapsedGroups((prev) => ({
+                          ...prev,
+                          [groupIndex]: !isCollapsed,
+                        }))
+                      }
+                    >
+                      {isCollapsed ? "Show More Results ↓" : "Show Less ↑"}
+                    </button>
+                  )}
+                  {isExhausted ? (
+                    <p className="exhausted-text">End of the line!</p>
+                  ) : (
+                    <button
+                      className="toggle-more-btn"
+                      onClick={() => handleLoadMore(groupIndex)}
+                      disabled={isLoadingMore}
+                    >
+                      {isLoadingMore
+                        ? "Loading more..."
+                        : "Load More Results ↓"}
+                    </button>
+                  )}
+                </div>
+              )}
             </div>
           );
         })

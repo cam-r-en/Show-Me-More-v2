@@ -3,6 +3,7 @@ import { Link, useNavigate } from "react-router-dom";
 import FORM_OPTIONS from "../Components/form.js";
 import { fetchSearchSuggestions } from "../Components/itemResults/apiFetcher.js";
 import ApiError from "../Components/ApiError.jsx";
+import { getHighResolutionArtworkUrl } from "../Components/fullCard/utility.js";
 import "./Form.css";
 
 export default function Form() {
@@ -453,7 +454,9 @@ export default function Form() {
                                 >
                                   {suggestion.imageUrl ? (
                                     <img
-                                      src={suggestion.imageUrl}
+                                      src={getHighResolutionArtworkUrl(
+                                        suggestion.imageUrl,
+                                      )}
                                       alt=""
                                       className={
                                         suggestion.type === "artist"

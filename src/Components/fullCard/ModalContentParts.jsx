@@ -1,5 +1,8 @@
 import { FALLBACK_GAME_IMAGE } from "../itemResults/gameResults.js";
-import { formatTrackDuration } from "./utility.js";
+import {
+  formatTrackDuration,
+  getHighResolutionArtworkUrl,
+} from "./utility.js";
 import MusicProviderLink from "./MusicProviderLink.jsx";
 
 const defaultSongCover = `${import.meta.env.BASE_URL}imgs/Default%20%5BSongs%5D.png`;
@@ -75,7 +78,10 @@ export function ModalDetailsList({ details, displayItem, onOpenItem }) {
                 }
               >
                 <img
-                  src={displayItem.imageUrl || defaultSongCover}
+                  src={
+                    getHighResolutionArtworkUrl(displayItem.imageUrl) ||
+                    defaultSongCover
+                  }
                   alt=""
                   className="modal-album-cover"
                   onError={(event) => {
@@ -146,11 +152,12 @@ export function FeaturedContent({ displayItem, onOpenItem }) {
           <h4>{title}</h4>
           <ul className="modal-cover-grid">
             {items.map((entry, index) => {
-              const imageUrl =
+              const imageUrl = getHighResolutionArtworkUrl(
                 entry.imageUrl ||
-                (entry.type === "game" || itemType === "game"
-                  ? FALLBACK_GAME_IMAGE
-                  : "");
+                  (entry.type === "game" || itemType === "game"
+                    ? FALLBACK_GAME_IMAGE
+                    : ""),
+              );
               const childItem = {
                 ...entry,
                 type: entry.type || itemType,

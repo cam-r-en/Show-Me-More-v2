@@ -3,7 +3,10 @@ import {
   fetchGameSeriesResults,
   fetchPopularConsoleExclusives,
 } from "../itemResults/gameResults.js";
-import { getSpotifyAccessToken } from "../homeAPI.js";
+import {
+  formatArtistDisplayName,
+  getSpotifyAccessToken,
+} from "../homeAPI.js";
 import {
   fetchSpotifyAlbumTracks,
   fetchMusicBrainzAlbumLabels,
@@ -58,7 +61,10 @@ function withLoggedFallback(promise, message, fallback) {
 }
 
 function matchesArtist(candidateArtist, selectedArtist) {
-  return normalizeMusicName(candidateArtist) === normalizeMusicName(selectedArtist);
+  return (
+    normalizeMusicName(formatArtistDisplayName(candidateArtist)) ===
+    normalizeMusicName(formatArtistDisplayName(selectedArtist))
+  );
 }
 
 function matchesArtistCredit(artistCredit, selectedArtist) {
@@ -115,10 +121,14 @@ async function fetchWikipediaAlbumSummary(albumTitle, artistName) {
   ];
 
   for (const title of titleCandidates) {
+    const isSelfTitled =
+      normalizeMusicName(title) === normalizeMusicName(artistName);
+    const preferredTitle = isSelfTitled ? `${title} (album)` : title;
     const details = await fetchWikipediaSummary(
-      `${artistName} ${title}`.trim(),
-      title,
-      artistName,
+      `${artistName} ${title} album`.trim(),
+      preferredTitle,
+      `${artistName} album`.trim(),
+      { requireContext: true, searchLimit: 20 },
     );
     if (details.bio) return details;
   }
@@ -608,20 +618,29 @@ export function useItemDetails(item) {
       );
     // iTunes supplies artist genres and popular tracks/albums; Wikipedia supplies the bio.
     } else if (resolvedType === "artist") {
+      const artistLookupName = item.itunesArtistName || itemName;
       pendingRequests.push(
         Promise.all([
+          item.artistId
+            ? Promise.resolve([
+                {
+                  artistId: item.artistId,
+                  artistName: artistLookupName,
+                  primaryGenreName: item.primaryGenreName,
+                },
+              ])
+            : withLoggedFallback(
+                searchItunes("musicArtist", artistLookupName),
+                "Error fetching artist metadata:",
+                [],
+              ),
           withLoggedFallback(
-            searchItunes("musicArtist", itemName),
-            "Error fetching artist metadata:",
-            [],
-          ),
-          withLoggedFallback(
-            fetchWikipediaArtistSummary(itemName),
+            fetchWikipediaArtistSummary(formatArtistDisplayName(itemName)),
             "Error fetching artist description:",
             {},
           ),
           withLoggedFallback(
-            fetchMusicBrainzArtistLabels(itemName),
+            fetchMusicBrainzArtistLabels(formatArtistDisplayName(itemName)),
             "Error fetching artist labels from MusicBrainz:",
             [],
           ),
@@ -629,7 +648,7 @@ export function useItemDetails(item) {
         if (!isMounted) return;
         const artist =
           artists.find((candidate) =>
-            matchesArtist(candidate.artistName, itemName),
+            matchesArtist(candidate.artistName, artistLookupName),
           ) || artists[0];
         const [artistSongs, artistAlbums] = await Promise.all([
           artist?.artistId
@@ -660,14 +679,14 @@ export function useItemDetails(item) {
                 listedSongs.length
                   ? Promise.resolve([])
                   : withLoggedFallback(
-                      searchItunes("song", itemName, "artistTerm"),
+                      searchItunes("song", artistLookupName, "artistTerm"),
                       "Error fetching artist tracks:",
                       [],
                     ),
                 listedAlbums.length
                   ? Promise.resolve([])
                   : withLoggedFallback(
-                      searchItunes("album", itemName, "artistTerm"),
+                      searchItunes("album", artistLookupName, "artistTerm"),
                       "Error fetching artist albums:",
                       [],
                     ),
@@ -675,17 +694,17 @@ export function useItemDetails(item) {
         const songs = listedSongs.length
           ? listedSongs
           : searchedSongs.filter((track) =>
-              matchesArtistCredit(track.artistName, itemName),
+              matchesArtistCredit(track.artistName, artistLookupName),
             );
         const albums = listedAlbums.length
           ? listedAlbums
           : searchedAlbums.filter((album) =>
-              matchesArtistCredit(album.artistName, itemName),
+              matchesArtistCredit(album.artistName, artistLookupName),
             );
         const seenTracks = new Set();
         const topTracks = songs
           .filter((track) =>
-            matchesArtistCredit(track.artistName, itemName),
+            matchesArtistCredit(track.artistName, artistLookupName),
           )
           .filter((track) => !isNonStandardAlbumTitle(track.collectionName))
           .filter((track) => {
@@ -719,7 +738,7 @@ export function useItemDetails(item) {
         albums
           .filter(
             (album) =>
-              matchesArtistCredit(album.artistName, itemName) &&
+              matchesArtistCredit(album.artistName, artistLookupName) &&
               Number(album.trackCount) > 1 &&
               !isNonStandardAlbumTitle(album.collectionName),
           )
@@ -743,8 +762,21 @@ export function useItemDetails(item) {
         const topAlbums = [...uniqueAlbums.values()]
           .slice(0, 5)
           .map((album) => ({
+            id: album.collectionId,
+            type: "album",
             name: album.collectionName,
+            collectionId: album.collectionId,
+            collectionName: album.collectionName,
+            collectionArtistName: album.artistName,
+            collectionType: album.collectionType,
+            trackCount: Number(album.trackCount) || null,
+            releaseDate: album.releaseDate || null,
+            artist: album.artistName,
+            artistName: album.artistName,
+            primaryGenreName: album.primaryGenreName || null,
+            genres: album.primaryGenreName ? [album.primaryGenreName] : [],
             imageUrl: album.artworkUrl100 || "",
+            collectionViewUrl: album.collectionViewUrl || "",
             externalUrl: album.collectionViewUrl,
           }));
 

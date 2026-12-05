@@ -56,7 +56,7 @@ export const customImages = {
     Pop: "imgs/Music/Genres - Pop.png",
     Rock: "imgs/Music/Genres - Rock.png",
     "Hip-Hop": "imgs/Music/Genres - Hip-Hop.png",
-    "R&b": "imgs/Music/Genres - R&B.png",
+    "R&B": "imgs/Music/Genres - R&B.png",
     Alternative: "imgs/Music/Genres - Alternative.png",
     Country: "imgs/Music/Genres - Country.png",
     Metal: "imgs/Music/Genres - Metal.png",
@@ -80,6 +80,7 @@ export const customImages = {
     Mobile: "https://i.etsystatic.com/42571958/r/il/dc037c/5669149603/il_1080xN.5669149603_lf6q.jpg",
     "Kanye West":
       "https://i.guim.co.uk/img/static/sys-images/Guardian/Pix/pictures/2015/6/19/1434708090471/1c912231-6c94-4b10-afa3-8828f5a3ed7f-620x372.jpeg?width=465&dpr=1&s=none&crop=none",
+      "MIKE DEAN": "https://www.rollingstone.com/wp-content/uploads/2025/10/Mike-Dean-LEAD.jpg",
     Steam:
       "https://store.fastly.steamstatic.com/public/shared/images/responsive/steam_share_image.jpg",
     Nintendo:
@@ -114,7 +115,8 @@ export function formatGenreName(str) {
   return str
     .split(/[-_\s]+/)
     .map((word) => word.charAt(0).toUpperCase() + word.slice(1))
-    .join("-");
+    .join("-")
+    .replace(/R&b/gi, "R&B");
 }
 export function formatArtistDisplayName(name) {
   const artistAliases = {
@@ -123,8 +125,13 @@ export function formatArtistDisplayName(name) {
     jacquesbermonwebsterii: "Travis Scott",
     aubreygraham: "Drake",
     aubreydrakegraham: "Drake",
+    jayz: "JAY-Z",
+    youngjeezy: "Jeezy",
   };
-  const normalizedName = name?.toLowerCase().replace(/[^a-z0-9]/g, "");
+  const normalizedName = name
+    ?.toLowerCase()
+    .replace(/ÿ/g, "y")
+    .replace(/[^a-z0-9]/g, "");
   if (normalizedName && artistAliases[normalizedName]) {
     return artistAliases[normalizedName];
   }
@@ -269,30 +276,31 @@ export async function resolveArtistImage(
 ) {
   if (!artistName) return FALLBACK_ARTIST_IMAGE;
 
-  const custom = getCustomImage(artistName, "music");
+  const canonicalName = formatArtistDisplayName(artistName);
+  const custom = getCustomImage(canonicalName, "music");
   if (custom) return custom;
 
   try {
-    const deezerImage = await fetchDeezerArtistImage(artistName);
+    const deezerImage = await fetchDeezerArtistImage(canonicalName);
     if (deezerImage) return deezerImage;
   } catch (error) {
-    console.warn(`Could not load the Deezer image for ${artistName}:`, error);
+    console.warn(`Could not load the Deezer image for ${canonicalName}:`, error);
   }
 
   if (spotifyImageFallback) return spotifyImageFallback;
 
   const spotifyArtist = await resolveSpotifyArtistIdentity(
-    artistName,
+    canonicalName,
     spotifyToken,
   );
   if (spotifyArtist?.imageUrl) return spotifyArtist.imageUrl;
 
   if (!skipWikipedia) {
     try {
-      const wikiDetails = await fetchWikipediaArtistSummary(artistName);
+      const wikiDetails = await fetchWikipediaArtistSummary(canonicalName);
       if (wikiDetails.imageUrl) return wikiDetails.imageUrl;
     } catch (error) {
-      console.warn(`Could not load the Wikipedia image for ${artistName}:`, error);
+      console.warn(`Could not load the Wikipedia image for ${canonicalName}:`, error);
     }
   }
 
@@ -377,7 +385,7 @@ async function fetchAppleMusicChart(chartType) {
 }
 
 function getFeaturedChartImage(artworkUrl) {
-  return artworkUrl?.replace(/\/\d+x\d+bb\./, "/600x600bb.") || "";
+  return artworkUrl?.replace(/\/\d+x\d+bb\./, "/1000x1000bb.") || "";
 }
 
 function createFeaturedMusicItem(entry, type) {
@@ -496,6 +504,7 @@ async function fetchFeaturedMusicContent() {
         FALLBACK_ARTIST_IMAGE,
         {
           artistId: artist.artistId,
+          itunesArtistName: artist.name,
           primaryGenreName: artist.primaryGenreName,
           genres: artist.primaryGenreName ? [artist.primaryGenreName] : [],
           externalUrl: artist.externalUrl,
@@ -752,6 +761,7 @@ export async function fetchHomeContent() {
           FALLBACK_ARTIST_IMAGE,
           {
             artistId: artist?.artistId,
+            itunesArtistName: artist?.artistName || artistName,
             primaryGenreName: artist?.primaryGenreName || "",
             genres: artist?.primaryGenreName ? [artist.primaryGenreName] : [],
             externalUrl: artist?.artistLinkUrl || "",
@@ -839,7 +849,7 @@ export async function fetchHomeContent() {
         const trackCount =
           Number(albumData?.trackCount) || spotifyAlbum?.trackCount || null;
         const rawImg =
-          albumData?.artworkUrl100?.replace(/\/\d+x\d+bb\./, "/600x600bb.") ||
+          albumData?.artworkUrl100?.replace(/\/\d+x\d+bb\./, "/1000x1000bb.") ||
           spotifyAlbum?.imageUrl ||
           "";
         const fallback = getCustomImage(album, "music") || FALLBACK_ALBUM_IMAGE;

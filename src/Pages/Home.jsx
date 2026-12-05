@@ -9,6 +9,7 @@ import FullCard from "../Components/fullCard/fullCard.jsx";
 import {
   formatDisplayDate,
   getFallbackItemImage,
+  getHighResolutionArtworkUrl,
 } from "../Components/fullCard/utility.js";
 import ApiError from "../Components/ApiError.jsx";
 import "./Home.css";
@@ -19,7 +20,7 @@ import "./Home.css";
  */
 const getItemImage = (item, customImages = {}) => {
   if (!item) return "default-image.jpg";
-  return (
+  const imageUrl =
     customImages[item.name] ||
     item.imageUrl ||
     item.icons?.[0]?.url ||
@@ -27,8 +28,8 @@ const getItemImage = (item, customImages = {}) => {
     item.background_image ||
     item.image_background ||
     item.image ||
-    getFallbackItemImage(item)
-  );
+    getFallbackItemImage(item);
+  return getHighResolutionArtworkUrl(imageUrl);
 };
 
 // Translate a clicked home card into the same search state used by the form.
@@ -64,7 +65,7 @@ const getHomeSearchState = (item, mainCategory, subcategory) => {
         category: "Music",
         subcategory: "albums",
         subfield: "Similar Albums",
-        query: [name],
+        query: [item],
         none: [],
         lengths: ["Doesn't Matter"],
       };

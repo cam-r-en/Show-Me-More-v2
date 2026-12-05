@@ -16,6 +16,7 @@ import {
   searchItunes as searchItunesPage,
 } from "../fullCard/mediaAPI.js";
 import {
+  getHighResolutionArtworkUrl,
   isNonStandardAlbumTitle,
   parseTrackCredits,
   splitArtistCredits,
@@ -135,6 +136,7 @@ async function formatMusicArtist(
   return {
     id: String(item.artistId || item.id || artistName),
     artistId: item.artistId,
+    itunesArtistName: artistName,
     spotifyArtistId: item.spotifyArtistId || "",
     wikidataArtistId: item.wikidataArtistId || "",
     name: displayName,
@@ -160,7 +162,7 @@ function formatItunesAlbum(item, genre = null) {
     item.artistName || item.artist || item.subtitle || "Unknown Artist";
   const title = item.collectionName || item.name || item.title;
   const artwork =
-    item.artworkUrl100?.replace(/\/\d+x\d+bb\./, "/600x600bb.") ||
+    getHighResolutionArtworkUrl(item.artworkUrl100) ||
     item.imageUrl ||
     item.image ||
     "";
@@ -194,7 +196,7 @@ function formatItunesSong(item, genre = null) {
   const artistName = item.artistName || item.artist || "Unknown Artist";
   const title = item.trackName || item.name || item.title;
   const artwork =
-    item.artworkUrl100?.replace(/\/\d+x\d+bb\./, "/600x600bb.") ||
+    getHighResolutionArtworkUrl(item.artworkUrl100) ||
     item.imageUrl ||
     item.image ||
     "";
@@ -505,7 +507,9 @@ export async function fetchMusicSuggestions(type, query) {
       Promise.allSettled(
         artistMatches.map((item) =>
           withTimeout(
-            fetchWikipediaArtistSummary(item.artistName),
+            fetchWikipediaArtistSummary(
+              formatArtistDisplayName(item.artistName),
+            ),
             {},
             1800,
           ),
@@ -563,8 +567,7 @@ export async function fetchMusicSuggestions(type, query) {
     primaryGenreName: item.primaryGenreName,
     trackCount: item.trackCount,
     releaseDate: item.releaseDate?.slice(0, 10) || null,
-    imageUrl:
-      item.artworkUrl100?.replace(/\/\d+x\d+bb\./, "/600x600bb.") || "",
+    imageUrl: getHighResolutionArtworkUrl(item.artworkUrl100),
     externalUrl: item.collectionViewUrl,
   }));
 }
@@ -1567,6 +1570,44 @@ async function fetchSimilarAlbums(album, lengthsFilter) {
     .map(({ item }) => formatItunesAlbum(item));
 }
 
+async function fetchSameTitleAlbums(album) {
+  const albumName = album.collectionName || "";
+  if (!albumName) return [];
+
+  const artistNames = new Set(
+    splitArtistCredits(album.artistName || "").map(normalizeKey),
+  );
+  const { items } = await searchItunesPage("album", albumName, { limit: 50 });
+  const sameTitleAlbums = new Map();
+
+  items
+    .filter(
+      (candidate) =>
+        candidate.wrapperType === "collection" &&
+        normalizeKey(candidate.collectionName) === normalizeKey(albumName) &&
+        Number(candidate.trackCount) > 1 &&
+        candidate.collectionId,
+    )
+    .filter(
+      (candidate) =>
+        String(candidate.collectionId) !== String(album.collectionId || ""),
+    )
+    .filter((candidate) => {
+      const candidateArtists = splitArtistCredits(candidate.artistName || "");
+      return (
+        candidateArtists.length > 0 &&
+        !candidateArtists.some((artist) => artistNames.has(normalizeKey(artist)))
+      );
+    })
+    .forEach((candidate) => {
+      sameTitleAlbums.set(String(candidate.collectionId), candidate);
+    });
+
+  return [...sameTitleAlbums.values()]
+    .slice(0, 8)
+    .map((candidate) => formatItunesAlbum(candidate));
+}
+
 export async function fetchMusicResults(formData) {
   const subcategory = (formData.subcategory || "").toLowerCase();
   const subfield = formData.subfield;
@@ -1672,7 +1713,7 @@ export async function fetchMusicResults(formData) {
         .filter((selection) => selection.name || selection.title)
         .slice(0, 5);
 
-      return Promise.all(
+      const albumGroups = await Promise.all(
         selections.map(async (selection) => {
           const album = await findAlbumRecord(selection);
           if (!album) return null;
@@ -1680,32 +1721,57 @@ export async function fetchMusicResults(formData) {
           const albumName = album.collectionName || selection.name || selection.title;
           const genreName = await resolveAlbumGenre(album);
           const sourceItem = formatItunesAlbum(album, genreName);
-          const allItems = await fetchSimilarAlbums(
-            {
+          const [allItems, sameTitleItems] = await Promise.all([
+            fetchSimilarAlbums(
+              {
+                ...album,
+                collectionName: albumName,
+                artistName,
+                spotifyToken,
+              },
+              formData.lengths,
+            ),
+            fetchSameTitleAlbums({
               ...album,
               collectionName: albumName,
               artistName,
-              spotifyToken,
-            },
-            formData.lengths,
-          );
+            }),
+          ]);
           const items = allItems.slice(0, 30);
 
           return {
-            subgenreName: `Similar to ${albumName}`,
-            heading: `Similar to ${albumName}`,
-            recommendationLabel: "Results say...",
-            sourceItem,
-            items,
-            rawCount: items.length,
-            hasMore: items.length < allItems.length,
-            pagination: {
-              entity: "creditAlbum",
-              items: allItems,
+            similarGroup: {
+              subgenreName: `Similar to ${albumName}`,
+              heading: `Similar to ${albumName}`,
+              recommendationLabel: "Results say...",
+              sourceItem,
+              items,
+              rawCount: items.length,
+              hasMore: items.length < allItems.length,
+              pagination: {
+                entity: "creditAlbum",
+                items: allItems,
+              },
             },
+            sameTitleGroup: sameTitleItems.length
+              ? {
+                  subgenreName: `Same-name albums: ${albumName} (${artistName})`,
+                  heading: "Same Name, Different Artist",
+                  description: `Other full albums titled "${albumName}" by different artists.`,
+                  kind: "same-title",
+                  items: sameTitleItems,
+                  rawCount: sameTitleItems.length,
+                  hasMore: false,
+                }
+              : null,
           };
         }),
-      ).then((groups) => groups.filter(Boolean));
+      );
+
+      return [
+        ...albumGroups.map((group) => group?.similarGroup).filter(Boolean),
+        ...albumGroups.map((group) => group?.sameTitleGroup).filter(Boolean),
+      ];
     }
 
     if (subfield === "Something New") {

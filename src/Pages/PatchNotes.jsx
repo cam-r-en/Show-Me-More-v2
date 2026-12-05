@@ -2,7 +2,13 @@ import { Link } from "react-router-dom";
 import "./PatchNotes.css";
 
 const latestUpdates = [
-  "Album overviews now retry Wikipedia with the base album title when a store listing includes an edition suffix such as Remastered or Deluxe.",
+  "Album overviews now require matching artist and album context in Wikipedia, including disambiguated self-titled album pages, instead of mistaking an artist biography for an album overview.",
+  "Album cards and home-page searches now preserve the selected artist and iTunes collection ID, preventing same-title albums from opening the wrong details or tracklist.",
+  "Similar-album results now end with an interactive list of exact-title full albums by other artists, styled as a “Same Name, Different Artist” section.",
+  "Apple Music artwork now requests 1000x1000 images across home cards, search results, suggestions, and full cards.",
+  "Added precise external-provider aliases for JAŸ-Z/JAY-Z and Young Jeezy/Jeezy, while preserving the original iTunes artist identity for top tracks and albums.",
+  "Deezer's no-artwork placeholder is now ignored so artist cards can use Spotify or Wikipedia artwork, or the site's own fallback image.",
+  "Corrected the displayed genre label from “R&b” to “R&B” without changing its search value.",
   "Song cards backfill missing release dates from exact iTunes track matches and album release data when a track has no date.",
   "Expanded music discovery to include songs alongside artists and albums, with full song cards, square artwork, album links, and available release, credit, and label details.",
   "Added square music artwork and a custom song-preview player styled to match the cards; previews appear when Apple provides a clip.",
@@ -25,6 +31,11 @@ const patchNoteSections = [
       "Expanded music genre searches with separate artist, album, and song recommendations, and diversified song lists across artists and albums.",
       "Improved artist artwork across home and result cards with square, centered crops, Deezer images, and Spotify, Wikipedia, and placeholder fallbacks; paced and cached lookups so more results can load artwork reliably.",
       "Improved Wikipedia artist bio matching for punctuation and alternate spellings, and expanded candidate searches while checking music context to avoid unrelated pages.",
+      "Improved album Wikipedia matching with artist-and-album context and self-titled album disambiguation to avoid showing an artist biography as an album overview.",
+      "Added exact-title album matches by other artists below similar-album recommendations, with clickable cards that show each artist.",
+      "Preserved iTunes collection IDs and original artist identities through home-page album searches and artist cards so same-title albums resolve correctly and top tracks/albums remain available.",
+      "Requested 1000x1000 Apple Music artwork throughout the app and ignored Deezer's blank artist-image placeholder in favor of provider artwork or the site's own fallback.",
+      "Added exact external-provider name aliases for JAŸ-Z/JAY-Z and Young Jeezy/Jeezy, and standardized the visible R&B genre label without changing search values.",
       "Added a loading indicator while full-card details are still being fetched.",
       "Show the searched artist, album, or game separately before its recommendations, with clearer headings and paginated results.",
       "Added featured music on the home page with current US iTunes Store charts, chart-derived artists, and recent chart releases.",
