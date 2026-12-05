@@ -200,7 +200,7 @@ function isLikelySameGameSeries(baseTitleTokens, candidateTitle) {
 }
 
 // RAWG exposes this rating in a nested object, while formatted items use a flat field.
-function isAdultsOnlyGame(game) {
+export function isAdultsOnlyGame(game) {
   const esrbName =
     game.esrb_rating?.slug ||
     game.esrb_rating?.name ||
@@ -210,7 +210,7 @@ function isAdultsOnlyGame(game) {
 }
 
 // RAWG often has no ESRB rating for explicit games, so also check titles and content tags.
-function hasExplicitAdultContentHints(game) {
+export function hasExplicitAdultContentHints(game) {
   if (EXPLICIT_ADULT_TITLE_PATTERN.test(game.name || "")) return true;
   return (game.tags || []).some((tag) => {
     const tagValues =

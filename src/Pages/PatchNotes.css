@@ -67,6 +67,14 @@
   background: rgba(17, 24, 18, 0.92);
 }
 
+.latestPatchNotes {
+  border-color: #69c779;
+  background:
+    radial-gradient(ellipse at top left, rgba(48, 126, 62, 0.28), transparent 58%),
+    rgba(17, 24, 18, 0.96);
+  box-shadow: 0 0 24px rgba(58, 158, 74, 0.12);
+}
+
 .patchNotesSection h2 {
   margin: 0 0 14px;
   color: #9bd69e;
@@ -85,6 +93,27 @@
 
 .patchNotesSection li::marker {
   color: #69c36f;
+}
+
+.latestPatchNotes li {
+  padding: 8px 10px;
+  border-left: 3px solid #69c779;
+  border-radius: 4px;
+  background: rgba(105, 199, 121, 0.07);
+}
+
+.patchNotesNewBadge {
+  display: inline-block;
+  margin-right: 8px;
+  padding: 2px 6px;
+  border-radius: 4px;
+  background: #245e30;
+  color: #d7f6da;
+  font-family: "Silkscreen", sans-serif;
+  font-size: 0.62rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  vertical-align: 1px;
 }
 
 .socialSection {

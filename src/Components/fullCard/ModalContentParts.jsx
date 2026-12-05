@@ -1,31 +1,118 @@
 import { FALLBACK_GAME_IMAGE } from "../itemResults/gameResults.js";
 import { formatTrackDuration } from "./utility.js";
+import MusicProviderLink from "./MusicProviderLink.jsx";
 
 const defaultSongCover = `${import.meta.env.BASE_URL}imgs/Default%20%5BSongs%5D.png`;
 
 // Render the preformatted label/value pairs prepared by the utility module.
-export function ModalDetailsList({ details }) {
+export function ModalDetailsList({ details, displayItem, onOpenItem }) {
   return (
     <div className="modal-details">
-      {details.map(({ label, value }) => (
-        <p key={label}>
-          <strong>{label}:</strong> {value}
-        </p>
-      ))}
+      {details.map(({ label, value }) => {
+        const albumName =
+          displayItem?.collectionName ||
+          displayItem?.album?.name ||
+          (typeof displayItem?.album === "string" ? displayItem.album : "");
+        const canOpenAlbum =
+          label === "Album" &&
+          displayItem?.type === "song" &&
+          albumName &&
+          onOpenItem;
+
+        return (
+          <p
+            key={label}
+            className={canOpenAlbum ? "modal-album-detail" : undefined}
+          >
+            <strong>{label}:</strong>{" "}
+            {canOpenAlbum ? (
+              <button
+                type="button"
+                className="modal-album-link"
+                aria-label={`Open ${albumName} album details`}
+                onClick={() =>
+                  onOpenItem({
+                    type: "album",
+                    id:
+                      displayItem.collectionId ||
+                      `${displayItem.artist || displayItem.artistName || ""}:${albumName}`,
+                    collectionId: displayItem.collectionId,
+                    name: albumName,
+                    artist:
+                      displayItem.collectionArtistName ||
+                      displayItem.artist ||
+                      displayItem.artistName ||
+                      "",
+                    artistName:
+                      displayItem.collectionArtistName ||
+                      displayItem.artist ||
+                      displayItem.artistName ||
+                      "",
+                    collectionArtistName: displayItem.collectionArtistName,
+                    collectionName: albumName,
+                    collectionType: displayItem.collectionType,
+                    albumType: displayItem.albumType,
+                    trackCount: displayItem.trackCount,
+                    releaseDate: displayItem.releaseDate,
+                    primaryGenreName: displayItem.primaryGenreName,
+                    genres:
+                      displayItem.genres ||
+                      displayItem.tags ||
+                      (displayItem.primaryGenreName
+                        ? [displayItem.primaryGenreName]
+                        : []),
+                    tags:
+                      displayItem.tags ||
+                      displayItem.genres ||
+                      (displayItem.primaryGenreName
+                        ? [displayItem.primaryGenreName]
+                        : []),
+                    imageUrl: displayItem.imageUrl,
+                    collectionViewUrl: displayItem.collectionViewUrl,
+                    externalUrl:
+                      displayItem.collectionViewUrl || displayItem.externalUrl,
+                  })
+                }
+              >
+                <img
+                  src={displayItem.imageUrl || defaultSongCover}
+                  alt=""
+                  className="modal-album-cover"
+                  onError={(event) => {
+                    event.currentTarget.onerror = null;
+                    event.currentTarget.src = defaultSongCover;
+                  }}
+                />
+                {value}
+              </button>
+            ) : (
+              value
+            )}
+          </p>
+        );
+      })}
     </div>
   );
 }
 
-// Build type-specific lists for the modal; game cards link to RAWG instead of Spotify.
-export function FeaturedContent({ displayItem }) {
+// Build type-specific lists that open another full card when selected.
+export function FeaturedContent({ displayItem, onOpenItem }) {
   const sections = [];
 
   if (displayItem.type === "artist") {
     if (displayItem.topTracks.length > 0) {
-      sections.push({ title: "Top Tracks", items: displayItem.topTracks });
+      sections.push({
+        title: "Top Tracks",
+        itemType: "song",
+        items: displayItem.topTracks,
+      });
     }
     if (displayItem.topAlbums.length > 0) {
-      sections.push({ title: "Top Albums", items: displayItem.topAlbums });
+      sections.push({
+        title: "Top Albums",
+        itemType: "album",
+        items: displayItem.topAlbums,
+      });
     }
   }
 
@@ -33,6 +120,7 @@ export function FeaturedContent({ displayItem }) {
   if (displayItem.type === "game" && displayItem.seriesGames.length > 0) {
     sections.push({
       title: "Games in This Series",
+      itemType: "game",
       items: displayItem.seriesGames,
     });
   }
@@ -44,6 +132,7 @@ export function FeaturedContent({ displayItem }) {
   ) {
     sections.push({
       title: "Popular Exclusives",
+      itemType: "game",
       items: displayItem.exclusiveGames,
     });
   }
@@ -52,41 +141,59 @@ export function FeaturedContent({ displayItem }) {
 
   return (
     <div className="modal-featured-content">
-      {sections.map(({ title, items }) => (
+      {sections.map(({ title, itemType, items }) => (
         <section key={title}>
           <h4>{title}</h4>
           <ul className="modal-cover-grid">
             {items.map((entry, index) => {
               const imageUrl =
                 entry.imageUrl ||
-                (entry.type === "game" ? FALLBACK_GAME_IMAGE : "");
+                (entry.type === "game" || itemType === "game"
+                  ? FALLBACK_GAME_IMAGE
+                  : "");
+              const childItem = {
+                ...entry,
+                type: entry.type || itemType,
+                id:
+                  entry.id ??
+                  entry.collectionId ??
+                  entry.trackId ??
+                  entry.slug ??
+                  entry.externalUrl ??
+                  `${itemType}:${entry.name}`,
+                name: entry.name || entry.title,
+                externalUrl: entry.externalUrl || entry.spotifyUrl || entry.url,
+                ...(itemType === "song" || itemType === "album"
+                  ? {
+                      artist: entry.artistName || displayItem.name,
+                      artistName: entry.artistName || displayItem.name,
+                    }
+                  : {}),
+              };
+              const titleClassName =
+                itemType === "song" || itemType === "album"
+                  ? "spotify-item-title"
+                  : "featured-game-title";
+
               return (
-                <li key={entry.spotifyUrl || entry.externalUrl || `${entry.name}-${index}`}>
-                  {(imageUrl || entry.spotifyUrl) && (
-                    <img
-                      src={imageUrl || defaultSongCover}
-                      alt={`${entry.name} cover`}
-                      className={!imageUrl ? "modal-cover-placeholder" : ""}
-                      loading="lazy"
-                      decoding="async"
-                    />
-                  )}
-                  {entry.spotifyUrl || entry.externalUrl ? (
-                    <a
-                      className={
-                        entry.spotifyUrl
-                          ? "spotify-item-title"
-                          : "featured-game-title"
-                      }
-                      href={entry.spotifyUrl || entry.externalUrl}
-                      target="_blank"
-                      rel="noreferrer"
-                    >
-                      {entry.name}
-                    </a>
-                  ) : (
-                    <span className="featured-game-title">{entry.name}</span>
-                  )}
+                <li key={entry.id || entry.spotifyUrl || entry.externalUrl || `${entry.name}-${index}`}>
+                  <button
+                    type="button"
+                    className="modal-cover-button"
+                    onClick={() => onOpenItem(childItem)}
+                    aria-label={`Open ${childItem.name} details`}
+                  >
+                    {(imageUrl || entry.spotifyUrl || itemType === "song") && (
+                      <img
+                        src={imageUrl || defaultSongCover}
+                        alt=""
+                        className={!imageUrl ? "modal-cover-placeholder" : ""}
+                        loading="lazy"
+                        decoding="async"
+                      />
+                    )}
+                    <span className={titleClassName}>{childItem.name}</span>
+                  </button>
                 </li>
               );
             })}
@@ -98,7 +205,12 @@ export function FeaturedContent({ displayItem }) {
 }
 
 // Show the album's complete provider-supplied track listing and credits.
-export function AlbumTracklist({ tracks = [] }) {
+export function AlbumTracklist({
+  tracks = [],
+  artist = "",
+  imageUrl,
+  onOpenItem,
+}) {
   if (!tracks.length) return null;
 
   return (
@@ -108,18 +220,51 @@ export function AlbumTracklist({ tracks = [] }) {
         {tracks.map((track, index) => (
           <li key={track.externalUrl || `${track.name}-${index}`}>
             <div className="modal-track-details">
-              {track.externalUrl ? (
-                <a
-                  className="modal-track-title"
-                  href={track.externalUrl}
-                  target="_blank"
-                  rel="noreferrer"
-                >
-                  {track.name}
-                </a>
-              ) : (
-                <span className="modal-track-title">{track.name}</span>
-              )}
+              <button
+                type="button"
+                className="modal-track-title"
+                onClick={() => {
+                  const trackArtist = track.artistName || artist;
+                  onOpenItem({
+                    type: "song",
+                    id:
+                      track.trackId ||
+                      track.externalUrl ||
+                      `${trackArtist}:${track.name}`,
+                    trackId: track.trackId,
+                    name: track.name,
+                    artist: trackArtist,
+                    artistName: trackArtist,
+                    imageUrl,
+                    externalUrl: track.externalUrl,
+                    featuredArtists: track.featuredArtists,
+                    durationMs: track.durationMs,
+                    length: formatTrackDuration(track.durationMs),
+                    collectionId: track.collectionId,
+                    collectionName: track.collectionName,
+                    collectionArtistName: track.collectionArtistName,
+                    collectionType: track.collectionType,
+                    albumType: track.albumType,
+                    trackCount: track.trackCount,
+                    releaseDate: track.releaseDate,
+                    primaryGenreName: track.primaryGenreName,
+                    genres:
+                      track.genres ||
+                      (track.primaryGenreName
+                        ? [track.primaryGenreName]
+                        : []),
+                    tags:
+                      track.tags ||
+                      (track.primaryGenreName
+                        ? [track.primaryGenreName]
+                        : []),
+                    collectionViewUrl: track.collectionViewUrl,
+                    country: track.country,
+                  })
+                }}
+              >
+                {track.name}
+              </button>
               {track.featuredArtists?.length > 0 && (
                 <span className="modal-track-features">
                   feat. {track.featuredArtists.join(", ")}
@@ -139,13 +284,34 @@ export function AlbumTracklist({ tracks = [] }) {
 }
 
 // Keep external provider navigation distinct from the app's internal results action.
-export function ModalActions({ externalUrl, onNavigate }) {
+export function ModalActions({ externalUrl, onNavigate, displayItem }) {
+  const isMusicItem = ["artist", "album", "song", "music"].includes(
+    displayItem?.type,
+  );
+  const itemName = displayItem?.name || displayItem?.title || "";
+
   return (
     <div className="modal-actions">
       {externalUrl && (
-        <a className="modal-external-btn" href={externalUrl} target="_blank" rel="noreferrer">
-          See More ↗
-        </a>
+        isMusicItem ? (
+          <MusicProviderLink
+            className="modal-external-btn"
+            name={itemName}
+            artist={displayItem?.artist || ""}
+            originalUrl={externalUrl}
+          >
+            See More ↗
+          </MusicProviderLink>
+        ) : (
+          <a
+            className="modal-external-btn"
+            href={externalUrl}
+            target="_blank"
+            rel="noreferrer"
+          >
+            See More ↗
+          </a>
+        )
       )}
       <button className="modal-action-btn" onClick={onNavigate}>
         See Similar Results →

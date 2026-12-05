@@ -494,9 +494,7 @@ input[type="checkbox"] {
 }
 
 .formPage button:active,
-.formPage .homebtn:active,
-.formPage label:active,
-.formPage label:has(input:checked) {
+.formPage .homebtn:active {
   font-weight: 700;
 }
 

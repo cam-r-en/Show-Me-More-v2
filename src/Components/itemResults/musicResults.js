@@ -25,6 +25,8 @@ const genreSearchCache = new Map();
 const canonicalArtistRecordCache = new Map();
 const artistReleaseEligibilityCache = new Map();
 const artistAlbumCatalogCache = new Map();
+const MAX_GENRE_SONGS_PER_ARTIST = 3;
+const MAX_GENRE_SONGS_PER_ALBUM = 2;
 
 export async function getAccessToken() {
   return await getSpotifyAccessToken();
@@ -188,6 +190,47 @@ function formatItunesAlbum(item, genre = null) {
   };
 }
 
+function formatItunesSong(item, genre = null) {
+  const artistName = item.artistName || item.artist || "Unknown Artist";
+  const title = item.trackName || item.name || item.title;
+  const artwork =
+    item.artworkUrl100?.replace(/\/\d+x\d+bb\./, "/600x600bb.") ||
+    item.imageUrl ||
+    item.image ||
+    "";
+  const itemTags = item.primaryGenreName
+    ? [item.primaryGenreName]
+    : genre
+      ? [genre]
+      : [];
+  return {
+    id: String(item.trackId || `${title}-${artistName}`),
+    trackId: item.trackId,
+    collectionId: item.collectionId || null,
+    collectionName: item.collectionName || "",
+    collectionArtistName: item.collectionArtistName || "",
+    collectionType: item.collectionType || "",
+    albumType: item.albumType || "",
+    trackCount: Number(item.trackCount) || null,
+    title,
+    name: title,
+    type: "song",
+    artist: artistName,
+    artistName,
+    genres: itemTags,
+    tags: itemTags,
+    subtitle: artistName,
+    releaseDate: item.releaseDate?.slice(0, 10) || null,
+    durationMs: Number(item.trackTimeMillis) || null,
+    previewUrl: item.previewUrl || "",
+    imageUrl: artwork,
+    image: artwork,
+    images: [{ url: artwork }],
+    collectionViewUrl: item.collectionViewUrl || "",
+    externalUrl: item.trackViewUrl || item.externalUrl || item.url || "",
+  };
+}
+
 function asResultList(value) {
   if (!value) return [];
   return Array.isArray(value) ? value : [value];
@@ -247,7 +290,6 @@ function getAlbumSuggestionScore(item, queryTokens) {
   };
 }
 
-// Spotify groups singles and EPs under the single type; iTunes labels them in the title.
 function isSingleAlbumRelease(item) {
   return (
     item.albumType?.toLowerCase() === "single" ||
@@ -823,6 +865,63 @@ async function fetchAlbumGenrePage(
   };
 }
 
+async function fetchSongGenrePage(
+  genreName,
+  offset = 0,
+  limit = 30,
+  excludedTrackIds = [],
+) {
+  const genreItems = await getGenreCandidates("song", genreName);
+  const seenSongs = new Set();
+  const excludedIds = new Set(excludedTrackIds.map(String));
+  const artistCounts = new Map();
+  const albumCounts = new Map();
+  const diversifiedSongs = [];
+
+  for (const song of genreItems) {
+    if (song.wrapperType !== "track" || !song.trackName) continue;
+    if (song.trackId && excludedIds.has(String(song.trackId))) continue;
+    const songKey = song.trackId
+      ? `id:${song.trackId}`
+      : `name:${normalizeKey(song.trackName)}:${normalizeKey(song.artistName)}:${normalizeKey(song.collectionName)}`;
+    if (seenSongs.has(songKey)) continue;
+    seenSongs.add(songKey);
+
+    const leadArtist =
+      splitArtistCredits(song.artistName)[0] || song.artistName;
+    const artistKey = normalizeKey(leadArtist);
+    const albumKey = song.collectionName
+      ? getAlbumKey(song.collectionName, leadArtist)
+      : song.collectionId
+        ? `id:${song.collectionId}`
+        : "";
+    if (
+      (artistKey &&
+        (artistCounts.get(artistKey) || 0) >= MAX_GENRE_SONGS_PER_ARTIST) ||
+      (albumKey &&
+        (albumCounts.get(albumKey) || 0) >= MAX_GENRE_SONGS_PER_ALBUM)
+    ) {
+      continue;
+    }
+
+    diversifiedSongs.push(song);
+    if (artistKey) {
+      artistCounts.set(artistKey, (artistCounts.get(artistKey) || 0) + 1);
+    }
+    if (albumKey) {
+      albumCounts.set(albumKey, (albumCounts.get(albumKey) || 0) + 1);
+    }
+  }
+
+  const pageSongs = diversifiedSongs.slice(offset, offset + limit);
+
+  return {
+    items: pageSongs.map((song) => formatItunesSong(song, genreName)),
+    rawCount: pageSongs.length,
+    hasMore: offset + pageSongs.length < diversifiedSongs.length,
+  };
+}
+
 async function fetchArtistGenreGroups(genres, spotifyToken) {
   return Promise.all(
     genres.map(async (genreName) => {
@@ -849,6 +948,53 @@ async function fetchArtistGenreGroups(genres, spotifyToken) {
       };
     }),
   );
+}
+
+async function fetchMusicGenreGroups(genres, spotifyToken) {
+  const groups = await Promise.all(
+    genres.map(async (genreName) => {
+      const [artistPage, albumPage, songPage] = await Promise.all([
+        fetchArtistGenrePage(genreName, spotifyToken, 0, 30, [], "", true),
+        fetchAlbumGenrePage(genreName, null),
+        fetchSongGenrePage(genreName),
+      ]);
+      const formattedGenre = formatGenreName(genreName);
+      return [
+        {
+          subgenreName: `${formattedGenre}-artists`,
+          heading: `${formattedGenre} — Artists`,
+          recommendationLabel: "Artists in this genre",
+          items: artistPage.items,
+          rawCount: artistPage.rawCount,
+          hasMore: artistPage.hasMore,
+          pagination: {
+            entity: "musicArtist",
+            term: genreName,
+            includeImages: true,
+          },
+        },
+        {
+          subgenreName: `${formattedGenre}-albums`,
+          heading: `${formattedGenre} — Albums`,
+          recommendationLabel: "Albums in this genre",
+          items: albumPage.items,
+          rawCount: albumPage.rawCount,
+          hasMore: albumPage.hasMore,
+          pagination: { entity: "album", term: genreName },
+        },
+        {
+          subgenreName: `${formattedGenre}-songs`,
+          heading: `${formattedGenre} — Songs`,
+          recommendationLabel: "Songs in this genre",
+          items: songPage.items,
+          rawCount: songPage.rawCount,
+          hasMore: songPage.hasMore,
+          pagination: { entity: "song", term: genreName },
+        },
+      ];
+    }),
+  );
+  return groups.flat();
 }
 
 async function fetchAlbumGenreGroups(genres, lengthsFilter) {
@@ -926,6 +1072,14 @@ export async function fetchMoreGenreResults(
       offset,
       limit,
       previouslyShownItems,
+    );
+  }
+  if (pagination.entity === "song") {
+    return fetchSongGenrePage(
+      pagination.term,
+      offset,
+      limit,
+      pagination.excludedTrackIds || [],
     );
   }
   if (pagination.entity !== "musicArtist") {
@@ -1017,12 +1171,100 @@ async function findAlbumRecord(selection) {
   );
 }
 
+function matchesSongArtist(trackArtist, selectedArtist) {
+  if (normalizeKey(trackArtist) === normalizeKey(selectedArtist)) return true;
+  const selectedArtists = new Set(
+    splitArtistCredits(selectedArtist).map(normalizeKey),
+  );
+  return splitArtistCredits(trackArtist).some((artist) =>
+    selectedArtists.has(normalizeKey(artist)),
+  );
+}
+
+async function findSongRecord(selection) {
+  const name = (selection.name || selection.title || "").trim();
+  const artist = (
+    selection.artist ||
+    selection.artistName ||
+    selection.subtitle ||
+    ""
+  ).trim();
+  if (!name || !artist) return null;
+
+  const trackId =
+    selection.trackId ||
+    (/^\d+$/.test(String(selection.id || "")) ? selection.id : null);
+  if (trackId) {
+    const tracks = await lookupItunes(trackId, "song", { limit: 1 });
+    const exactTrack = tracks.find(
+      (track) =>
+        track.wrapperType === "track" &&
+        normalizeKey(track.trackName) === normalizeKey(name) &&
+        matchesSongArtist(track.artistName, artist),
+    );
+    if (exactTrack) return exactTrack;
+  }
+
+  const candidates = await searchItunesPage(
+    "song",
+    `${name} ${artist}`,
+    { limit: 50 },
+  );
+  return (
+    candidates.items.find(
+      (track) =>
+        track.wrapperType === "track" &&
+        normalizeKey(track.trackName) === normalizeKey(name) &&
+        matchesSongArtist(track.artistName, artist),
+    ) || null
+  );
+}
+
 async function resolveAlbumGenre(album) {
   if (album.primaryGenreName) return album.primaryGenreName;
   const artistName = album.artistName || album.artist;
   if (!artistName) return "";
   const artist = await findArtistRecord({ name: artistName });
   return artist?.primaryGenreName || "";
+}
+
+async function fetchSimilarSongGroups(selections) {
+  return Promise.all(
+    selections.map(async (selection) => {
+      const track = await findSongRecord(selection);
+      const selectedGenres = Array.isArray(selection.genres)
+        ? selection.genres
+        : selection.tags || [];
+      const genreName =
+        track?.primaryGenreName ||
+        selection.primaryGenreName ||
+        (typeof selectedGenres[0] === "string"
+          ? selectedGenres[0]
+          : selectedGenres[0]?.name) ||
+        "";
+      const sourceItem = formatItunesSong(track || selection, genreName);
+      const trackId = track?.trackId || selection.trackId || "";
+      const excludedTrackIds = trackId ? [String(trackId)] : [];
+      const page = genreName
+        ? await fetchSongGenrePage(genreName, 0, 30, excludedTrackIds)
+        : { items: [], rawCount: 0, hasMore: false };
+
+      return {
+        subgenreName: `Similar to ${sourceItem.name}`,
+        heading: `Similar to ${sourceItem.name}`,
+        recommendationLabel: genreName
+          ? `Other ${genreName} songs`
+          : "Similar songs",
+        sourceItem,
+        items: page.items,
+        rawCount: page.rawCount,
+        hasMore: page.hasMore,
+        pagination: genreName
+          ? { entity: "song", term: genreName, excludedTrackIds }
+          : null,
+      };
+    }),
+  );
 }
 
 // Collect the featured names while preserving a selected artist whose own name
@@ -1230,10 +1472,16 @@ async function fetchSimilarAlbums(album, lengthsFilter) {
   const [albumTags, relatedArtistGroups] = await Promise.all([
     fetchMusicBrainzAlbumTags(albumName, artistName).catch((error) => {
       tagLookupError = error;
-      console.warn(
-        `Could not load style tags for "${albumName}" by ${artistName}; using related-artist ranking.`,
-        error,
-      );
+      if (error?.name === "MusicBrainzRequestError" && error.retryable) {
+        console.warn(
+          `MusicBrainz is temporarily unavailable; using related-artist ranking for "${albumName}" by ${artistName}.`,
+        );
+      } else {
+        console.warn(
+          `Could not load style tags for "${albumName}" by ${artistName}; using related-artist ranking.`,
+          error,
+        );
+      }
       return [];
     }),
     Promise.all(
@@ -1332,7 +1580,21 @@ export async function fetchMusicResults(formData) {
 
   if (subcategory.includes("genre")) {
     if (!formData.none?.length) return [];
-    return fetchArtistGenreGroups(formData.none, spotifyToken);
+    return fetchMusicGenreGroups(formData.none, spotifyToken);
+  }
+
+  if (subcategory.includes("song") && subfield === "Similar Songs") {
+    const selections = (Array.isArray(formData.query)
+      ? formData.query
+      : [formData.query]
+    )
+      .filter(Boolean)
+      .map((selection) =>
+        typeof selection === "string" ? { name: selection.trim() } : selection,
+      )
+      .filter((selection) => selection.name || selection.title)
+      .slice(0, 5);
+    return fetchSimilarSongGroups(selections);
   }
 
   if (subcategory.includes("artist")) {

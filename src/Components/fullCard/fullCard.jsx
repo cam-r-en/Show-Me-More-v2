@@ -1,9 +1,10 @@
-import { useEffect } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useItemDetails } from "./useItemDetails.js";
 import {
   getFallbackItemImage,
   getItemImage,
   getItemDetails,
+  normalizeMusicName,
 } from "./utility.js";
 import {
   AlbumTracklist,
@@ -13,18 +14,307 @@ import {
 } from "./ModalContentParts.jsx";
 import "./Modal.css";
 
-// The modal stays focused on layout; the hook prepares item data and child
-// components render each section so those responsibilities stay separate.
-export default function FullCard({
+function getCardIdentityKeys(item) {
+  const type = String(item.type || item.mediaType || "").toLowerCase();
+  const identity =
+    type === "song"
+      ? item.trackId ?? item.id
+      : type === "album"
+        ? item.collectionId ?? item.id
+        : item.id ?? item.slug;
+  const keys = new Set();
+  if (identity !== undefined && identity !== null) {
+    keys.add(`${type}:id:${String(identity).toLowerCase()}`);
+  }
+
+  const name = normalizeMusicName(item.name || item.title || "");
+  if (name) {
+    const artist = normalizeMusicName(
+      item.artist || item.artistName || item.creator || item.subtitle || "",
+    );
+    const album =
+      type === "song"
+        ? normalizeMusicName(
+            item.collectionName || item.album?.name || item.album || "",
+          )
+        : "";
+    keys.add(`${type}:name:${name}:${artist}:${album}`);
+  }
+  return keys;
+}
+
+function isSameCard(left, right) {
+  const leftKeys = getCardIdentityKeys(left);
+  return [...getCardIdentityKeys(right)].some((key) => leftKeys.has(key));
+}
+
+function formatPreviewTime(time) {
+  const seconds = Number.isFinite(time) ? Math.max(0, Math.floor(time)) : 0;
+  return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
+}
+
+function SongPreviewPlayer({ src, name, isActive }) {
+  const audioRef = useRef(null);
+  const playbackRequestedRef = useRef(false);
+  const [isPlaying, setIsPlaying] = useState(false);
+  const [currentTime, setCurrentTime] = useState(0);
+  const [duration, setDuration] = useState(0);
+  const [playbackError, setPlaybackError] = useState(false);
+  const progress = duration
+    ? Math.min((currentTime / duration) * 100, 100)
+    : 0;
+
+  useEffect(() => {
+    if (isActive) return;
+    const audio = audioRef.current;
+    if (!audio) return;
+    audio.pause();
+    audio.currentTime = 0;
+    playbackRequestedRef.current = false;
+    setCurrentTime(0);
+  }, [isActive]);
+
+  const togglePlayback = async () => {
+    const audio = audioRef.current;
+    if (!audio) return;
+
+    setPlaybackError(false);
+    if (audio.paused) {
+      playbackRequestedRef.current = true;
+      try {
+        await audio.play();
+      } catch (error) {
+        console.error("Failed to play song preview:", error);
+        setPlaybackError(true);
+      }
+    } else {
+      audio.pause();
+    }
+  };
+
+  const seek = (event) => {
+    const audio = audioRef.current;
+    if (!audio) return;
+    const nextTime = Number(event.currentTarget.value);
+    audio.currentTime = nextTime;
+    setCurrentTime(nextTime);
+  };
+
+  return (
+    <div className="modal-audio-preview">
+      <span className="modal-audio-label">Song preview</span>
+      <div className="modal-audio-controls">
+        <button
+          type="button"
+          className="modal-audio-play"
+          onClick={togglePlayback}
+          aria-label={`${isPlaying ? "Pause" : "Play"} ${name} preview`}
+          aria-pressed={isPlaying}
+        >
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            {isPlaying ? (
+              <>
+                <rect x="6" y="4" width="4" height="16" rx="1" />
+                <rect x="14" y="4" width="4" height="16" rx="1" />
+              </>
+            ) : (
+              <path d="M8 5v14l11-7z" />
+            )}
+          </svg>
+        </button>
+        <div className="modal-audio-timeline">
+          <input
+            type="range"
+            className="modal-audio-seek"
+            min="0"
+            max={Math.max(duration, 1)}
+            step="0.1"
+            value={Math.min(currentTime, duration || 0)}
+            onChange={seek}
+            disabled={!duration}
+            aria-label={`Seek ${name} preview`}
+            aria-valuetext={
+              duration
+                ? `${formatPreviewTime(currentTime)} of ${formatPreviewTime(duration)}`
+                : "Preview duration not loaded"
+            }
+            style={{ "--preview-progress": `${progress}%` }}
+          />
+          <div className="modal-audio-times" aria-hidden="true">
+            <span>{formatPreviewTime(currentTime)}</span>
+            <span>{duration ? formatPreviewTime(duration) : "--:--"}</span>
+          </div>
+        </div>
+      </div>
+      {playbackError && (
+        <p className="modal-audio-error" role="alert">
+          This preview couldn&apos;t be played.
+        </p>
+      )}
+      <audio
+        ref={audioRef}
+        className="modal-audio-source"
+        src={src}
+        preload="metadata"
+        aria-hidden="true"
+        onPlay={() => setIsPlaying(true)}
+        onPause={() => setIsPlaying(false)}
+        onEnded={() => setIsPlaying(false)}
+        onTimeUpdate={(event) =>
+          setCurrentTime(event.currentTarget.currentTime)
+        }
+        onLoadedMetadata={(event) => {
+          setDuration(
+            Number.isFinite(event.currentTarget.duration)
+              ? event.currentTarget.duration
+              : 0,
+          );
+        }}
+        onError={() => {
+          setIsPlaying(false);
+          if (playbackRequestedRef.current) setPlaybackError(true);
+        }}
+      />
+    </div>
+  );
+}
+
+function FullCardPanel({
+  item,
+  customImages,
+  externalUrl: providedExternalUrl,
+  onClose,
+  onNavigate,
+  onOpenItem,
+  isActive,
+  depth,
+  activeCardRef,
+}) {
+  const { displayItem, isLoading } = useItemDetails(item);
+  const imageSrc = getItemImage(displayItem, customImages);
+  const details = getItemDetails(displayItem);
+  const externalUrl =
+    providedExternalUrl ||
+    displayItem.externalUrl ||
+    displayItem.collectionViewUrl ||
+    displayItem.url ||
+    displayItem.external_urls?.spotify;
+  const isMusicCover = ["album", "song"].includes(displayItem.type);
+  const isArtist = displayItem.type === "artist";
+
+  return (
+    <div
+      ref={isActive ? activeCardRef : null}
+      className={`modal-content modal-stack-card modal-stack-card--depth-${depth}${isActive ? " modal-stack-card--active" : ""}`}
+      onClick={(event) => event.stopPropagation()}
+      onAnimationEnd={(event) => {
+        if (
+          event.animationName === "modalCardReopen" ||
+          event.animationName === "mobileModalCardReopen"
+        ) {
+          event.currentTarget.classList.remove(
+            "modal-stack-card--reopening",
+          );
+        }
+      }}
+      aria-hidden={!isActive}
+      inert={!isActive}
+    >
+      {isActive && (
+        <button
+          className="modal-close"
+          onClick={onClose}
+          aria-label="Close current card"
+        >
+          <span className="modal-close-desktop">✕</span>
+          <span className="modal-close-mobile">✕</span>
+        </button>
+      )}
+
+      <img
+        src={imageSrc}
+        alt={displayItem.name || displayItem.title}
+        className={`modal-image${isMusicCover ? " modal-image-music-cover" : ""}${isArtist ? " modal-image-artist" : ""}`}
+        onError={(event) => {
+          event.currentTarget.onerror = null;
+          event.currentTarget.src = getFallbackItemImage(displayItem);
+        }}
+      />
+
+      <h3 className="modal-title">{displayItem.name || displayItem.title}</h3>
+      {displayItem.type === "song" && displayItem.previewUrl && (
+        <SongPreviewPlayer
+          src={displayItem.previewUrl}
+          name={displayItem.name || displayItem.title}
+          isActive={isActive}
+        />
+      )}
+      {isLoading && (
+        <div className="modal-loading-content" role="status" aria-live="polite">
+          <span className="modal-loading-spinner" aria-hidden="true" />
+          <span>Loading additional content...</span>
+        </div>
+      )}
+
+      <ModalDetailsList
+        details={details}
+        displayItem={displayItem}
+        onOpenItem={onOpenItem}
+      />
+      {displayItem.bioSourceUrl && (
+        <a
+          className="modal-source-link"
+          href={displayItem.bioSourceUrl}
+          target="_blank"
+          rel="noreferrer"
+        >
+          Description source: Wikipedia
+        </a>
+      )}
+      {displayItem.creditsSourceUrl && (
+        <a
+          className="modal-source-link"
+          href={displayItem.creditsSourceUrl}
+          target="_blank"
+          rel="noreferrer"
+        >
+          Credits source: MusicBrainz
+        </a>
+      )}
+
+      <FeaturedContent displayItem={displayItem} onOpenItem={onOpenItem} />
+      {(displayItem.type === "album" || displayItem.type === "music") && (
+        <AlbumTracklist
+          tracks={displayItem.tracklist}
+          artist={displayItem.artist || displayItem.artistName || ""}
+          imageUrl={displayItem.imageUrl}
+          onOpenItem={onOpenItem}
+        />
+      )}
+
+      <ModalActions
+        externalUrl={externalUrl}
+        onNavigate={() => onNavigate(displayItem)}
+        displayItem={displayItem}
+      />
+    </div>
+  );
+}
+
+function FullCardStack({
   item,
   customImages,
   externalUrl: providedExternalUrl,
   onClose,
   onNavigate,
 }) {
-  useEffect(() => {
-    if (!item) return undefined;
+  const [cards, setCards] = useState(() => [
+    { item, externalUrl: providedExternalUrl },
+  ]);
+  const [reopenVersion, setReopenVersion] = useState(0);
+  const activeCardRef = useRef(null);
 
+  useEffect(() => {
     const scrollY = window.scrollY;
     const body = document.body;
     const previousStyles = {
@@ -46,76 +336,128 @@ export default function FullCard({
       body.style.overflow = previousStyles.overflow;
       window.scrollTo(0, scrollY);
     };
-  }, [item]);
+  }, []);
 
-  // Fetches extra provider-specific details and merges them with the original item.
-  const itemDetails = useItemDetails(item);
+  useEffect(() => {
+    if (!reopenVersion || !activeCardRef.current) return;
+    const activeCard = activeCardRef.current;
+    activeCard.scrollTop = 0;
+    activeCard.classList.remove("modal-stack-card--reopening");
+    void activeCard.offsetWidth;
+    activeCard.classList.add("modal-stack-card--reopening");
+  }, [reopenVersion]);
 
-  if (!item) return null;
-  const { displayItem, isLoading } = itemDetails;
+  const openItem = (nextItem) => {
+    if (activeCardRef.current) activeCardRef.current.scrollTop = 0;
+    const existingIndex = cards.findIndex((card) =>
+      isSameCard(card.item, nextItem),
+    );
+    if (existingIndex < 0) {
+      setCards((currentCards) => [...currentCards, { item: nextItem }]);
+      return;
+    }
 
-  const imageSrc = getItemImage(displayItem, customImages);
-  const details = getItemDetails(displayItem);
-  // Prefer an explicitly supplied destination, then URLs included by the item provider.
-  const externalUrl =
-    providedExternalUrl ||
-    displayItem.externalUrl ||
-    displayItem.url ||
-    displayItem.external_urls?.spotify;
-  const isAlbum = displayItem.type === "album";
-  const isArtist = displayItem.type === "artist";
+    setCards((currentCards) => {
+      const currentIndex = currentCards.findIndex((card) =>
+        isSameCard(card.item, nextItem),
+      );
+      if (currentIndex < 0) return [...currentCards, { item: nextItem }];
+      const nextCards = [...currentCards];
+      const [existingCard] = nextCards.splice(currentIndex, 1);
+      nextCards.push(existingCard);
+      return nextCards;
+    });
+    setReopenVersion((currentVersion) => currentVersion + 1);
+  };
+  const closeActiveCard = () => {
+    if (cards.length === 1) {
+      onClose();
+      return;
+    }
+    setCards((currentCards) => currentCards.slice(0, -1));
+  };
+  const stackLayoutClass =
+    cards.length === 2
+      ? " modal-stack-cards--pair"
+      : cards.length >= 3
+        ? " modal-stack-cards--stacked"
+        : "";
 
   return (
     <div className="modal-overlay" onClick={onClose}>
-      {/* e.stopPropagation prevents clicks inside the modal card from closing it */}
-      <div className="modal-content" onClick={(e) => e.stopPropagation()}>
-        <button
-          className="modal-close"
-          onClick={onClose}
-          aria-label="Close details"
+      <div
+        className="modal-stack-shell"
+      >
+        <div
+          className={`modal-stack-cards${stackLayoutClass}`}
         >
-          <span className="modal-close-desktop">✕</span>
-          <span className="modal-close-mobile">{"<"}</span>
-        </button>
+          {cards.map((card, index) => {
+            const depth = Math.min(cards.length - index - 1, 3);
+            const isActive = index === cards.length - 1;
+            const itemIdentity =
+              [...getCardIdentityKeys(card.item)].join("|") || `item-${index}`;
 
-        <img
-          src={imageSrc}
-          alt={displayItem.name || displayItem.title}
-          className={`modal-image${isAlbum ? " modal-image-album" : ""}${isArtist ? " modal-image-artist" : ""}`}
-          onError={(event) => {
-            event.currentTarget.onerror = null;
-            event.currentTarget.src = getFallbackItemImage(displayItem);
-          }}
-        />
-        
-        <h3 className="modal-title">{displayItem.name || displayItem.title}</h3>
-        {isLoading && (
-          <div className="modal-loading-content" role="status" aria-live="polite">
-            <span className="modal-loading-spinner" aria-hidden="true" />
-            <span>Loading additional content...</span>
-          </div>
-        )}
+            return (
+              <FullCardPanel
+                key={itemIdentity}
+                item={card.item}
+                customImages={customImages}
+                externalUrl={card.externalUrl}
+                onClose={closeActiveCard}
+                onNavigate={onNavigate}
+                onOpenItem={openItem}
+                isActive={isActive}
+                depth={depth}
+                activeCardRef={activeCardRef}
+              />
+            );
+          })}
+        </div>
 
-        {/* Keep metadata, artist recommendations, and navigation actions in separate sections. */}
-        <ModalDetailsList details={details} />
-        {displayItem.bioSourceUrl && (
-          <a
-            className="modal-source-link"
-            href={displayItem.bioSourceUrl}
-            target="_blank"
-            rel="noreferrer"
+        {cards.length > 1 && (
+          <nav
+            className="modal-stack-controls"
+            aria-label="Card navigation"
           >
-            Description source: Wikipedia
-          </a>
+            <button
+              type="button"
+              onClick={(event) => {
+                event.stopPropagation();
+                setCards((currentCards) =>
+                  currentCards.slice(0, -1),
+                );
+              }}
+            >
+              ← Previous card
+            </button>
+            {cards.length >= 3 && (
+              <button
+                type="button"
+                onClick={(event) => {
+                  event.stopPropagation();
+                  onClose();
+                }}
+              >
+                Close all cards
+              </button>
+            )}
+          </nav>
         )}
-        
-        <FeaturedContent displayItem={displayItem} />
-        {(displayItem.type === "album" || displayItem.type === "music") && (
-          <AlbumTracklist tracks={displayItem.tracklist} />
-        )}
-
-        <ModalActions externalUrl={externalUrl} onNavigate={onNavigate} />
       </div>
     </div>
+  );
+}
+
+export default function FullCard(props) {
+  const { item } = props;
+  if (!item) return null;
+
+  const itemIdentity =
+    item.id ?? item.slug ?? item.name ?? item.title ?? "item";
+  return (
+    <FullCardStack
+      key={`${item.type || item.mediaType || ""}:${itemIdentity}`}
+      {...props}
+    />
   );
 }

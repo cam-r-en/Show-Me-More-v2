@@ -126,7 +126,7 @@ export default function Form() {
   };
 
   // Scoped checkbox handler: manages selections independently per field ID
-  const handleCheckboxChange = (fieldId, option) => {
+  const handleCheckboxChange = (fieldId, option, isChecked) => {
     if (fieldId === "ageRating" || fieldId === "favoriteGenres") {
       setIncludeAdultOnlyGames(false);
     }
@@ -136,20 +136,20 @@ export default function Form() {
       const clearOptions = ["Doesn't Matter", "Any"];
 
       if (clearOptions.includes(option)) {
-        // Wildcard choices stand alone in their checkbox field.
-        return { ...prev, [fieldId]: [option] };
-      } else {
-        const filtered = currentFieldSelections.filter(
-          (item) => !clearOptions.includes(item),
-        );
-
-        // Toggle the clicked option on or off
-        const updatedField = filtered.includes(option)
-          ? filtered.filter((item) => item !== option)
-          : [...filtered, option];
-
-        return { ...prev, [fieldId]: updatedField };
+        return {
+          ...prev,
+          [fieldId]: isChecked ? [option] : [],
+        };
       }
+
+      const specificSelections = currentFieldSelections.filter(
+        (item) => !clearOptions.includes(item),
+      );
+      const updatedField = isChecked
+        ? [...specificSelections, option]
+        : specificSelections.filter((item) => item !== option);
+
+      return { ...prev, [fieldId]: updatedField };
     });
     setError("");
   };
@@ -308,7 +308,13 @@ export default function Form() {
                           name={field.id}
                           value={option}
                           checked={(selectedCheckboxes[field.id] || []).includes(option)}
-                          onChange={() => handleCheckboxChange(field.id, option)}
+                          onChange={(event) =>
+                            handleCheckboxChange(
+                              field.id,
+                              option,
+                              event.target.checked,
+                            )
+                          }
                         />
                         {option}
                       </label>
@@ -361,7 +367,13 @@ export default function Form() {
                           name={subfieldItem.id}
                           value={option}
                           checked={(selectedCheckboxes[subfieldItem.id] || []).includes(option)}
-                          onChange={() => handleCheckboxChange(subfieldItem.id, option)}
+                          onChange={(event) =>
+                            handleCheckboxChange(
+                              subfieldItem.id,
+                              option,
+                              event.target.checked,
+                            )
+                          }
                         />
                         {option}
                       </label>

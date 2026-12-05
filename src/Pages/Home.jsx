@@ -1,8 +1,16 @@
 import React, { useEffect, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { fetchHomeContent, customImages } from "../Components/homeAPI.js";
+import {
+  customImages,
+  fetchFeaturedContent,
+  fetchHomeContent,
+} from "../Components/homeAPI.js";
 import FullCard from "../Components/fullCard/fullCard.jsx";
-import { getFallbackItemImage } from "../Components/fullCard/utility.js";
+import {
+  formatDisplayDate,
+  getFallbackItemImage,
+} from "../Components/fullCard/utility.js";
+import ApiError from "../Components/ApiError.jsx";
 import "./Home.css";
 
 /**
@@ -59,6 +67,17 @@ const getHomeSearchState = (item, mainCategory, subcategory) => {
         query: [name],
         none: [],
         lengths: ["Doesn't Matter"],
+      };
+    }
+
+    if (item.type === "song") {
+      return {
+        category: "Music",
+        subcategory: "songs",
+        subfield: "Similar Songs",
+        query: [item],
+        none: [],
+        lengths: [],
       };
     }
   }
@@ -134,6 +153,260 @@ const getHomeItemUrl = (item, mainCategory, subcategory) => {
     ? `https://rawg.io/${rawgCollection}/${encodeURIComponent(item.slug)}`
     : null;
 };
+
+function FeaturedCard({ item, onSelect }) {
+  const image = (
+    <img
+      src={getItemImage(item, customImages)}
+      alt=""
+      loading="lazy"
+      decoding="async"
+      onError={(event) => {
+        event.currentTarget.onerror = null;
+        event.currentTarget.src = getFallbackItemImage(item);
+      }}
+    />
+  );
+  const kind =
+    item.type === "artist"
+      ? "Artist"
+      : item.type === "song"
+        ? "Song"
+        : item.type === "game"
+          ? "Game"
+          : "Album / EP";
+  const detail =
+    item.artist ||
+    item.primaryGenreName ||
+    (item.type === "game" && item.released
+      ? formatDisplayDate(item.released)
+      : "");
+  const content = (
+    <>
+      {image}
+      <span className="featuredCardKind">{kind}</span>
+      <span className="featuredCardName">{item.name}</span>
+      {detail && <span className="featuredCardDetail">{detail}</span>}
+    </>
+  );
+
+  return (
+    <button
+      className="featuredCard"
+      type="button"
+      onClick={() => onSelect(item)}
+      aria-label={`Show details for ${item.name}`}
+    >
+      {content}
+    </button>
+  );
+}
+
+function FeaturedRow({ title, description, items, onSelect, hideHeading = false }) {
+  return (
+    <section className="featuredRow">
+      {!hideHeading && (
+        <div className="featuredRowHeading">
+          <div>
+            <h3>{title}</h3>
+            <p>{description}</p>
+          </div>
+          {items.length > 0 && (
+            <span className="featuredRowCount">{items.length}</span>
+          )}
+        </div>
+      )}
+      {items.length > 0 ? (
+        <div className="featuredGrid">
+          {items.map((item, index) => (
+            <FeaturedCard
+              key={`${item.id || item.name}-${index}`}
+              item={item}
+              onSelect={onSelect}
+            />
+          ))}
+        </div>
+      ) : (
+        <p className="featuredEmpty">No matching items are available right now.</p>
+      )}
+    </section>
+  );
+}
+
+function FeaturedCategoryBlock({
+  mainCategory,
+  content,
+  error,
+  isLoading,
+  isCompactViewport,
+  onRetry,
+}) {
+  const [selectedItem, setSelectedItem] = useState(null);
+  const [activeRowIndex, setActiveRowIndex] = useState(0);
+  const [direction, setDirection] = useState("right");
+  const navigate = useNavigate();
+  const isMusic = mainCategory === "music";
+  const rows = isMusic
+    ? [
+        {
+          title: "Most-charted Artists",
+          description: "Artists appearing most often across current iTunes Store charts.",
+          items: content?.artists || [],
+        },
+        {
+          title: "Top Songs",
+          description: "Current US iTunes Store song chart.",
+          items: content?.songs || [],
+        },
+        {
+          title: "Top Albums & EPs",
+          description: "Current US iTunes Store album chart.",
+          items: content?.albums || [],
+        },
+        {
+          title: "Recent Chart Releases",
+          description:
+            "Songs and albums released in the last 90 days that are currently charting.",
+          items: content?.recentReleases || [],
+        },
+      ]
+    : [
+        ...(content?.popularByConsole || []).map(({ platform, items }) => ({
+          title: `Popular ${platform} Exclusives of the 2020s`,
+          description: `Popular games released from 2020 through ${
+            content?.year || new Date().getUTCFullYear()
+          } for ${platform}, with PC versions allowed.`,
+          items,
+        })),
+        {
+          title: "Most Popular Steam Games",
+          description:
+            "Most-added Steam games across all release years; titles may also appear on consoles.",
+          items: content?.popularSteam || [],
+        },
+      ];
+  const activeRow = rows[activeRowIndex] || rows[0];
+
+  const changeActiveRow = (step, nextDirection) => {
+    setDirection(nextDirection);
+    setActiveRowIndex(
+      (currentIndex) => (currentIndex + step + rows.length) % rows.length,
+    );
+  };
+
+  return (
+    <>
+      <section
+        className={`featuredSection featured-${mainCategory}`}
+        aria-labelledby={`featured-${mainCategory}-title`}
+      >
+        <div className="featuredIntro">
+          <p className="categoryEyebrow">ON THE RADAR / CURRENT PICKS</p>
+          <h2
+            className="featuredTitle"
+            id={`featured-${mainCategory}-title`}
+          >
+            FEATURED {mainCategory.toUpperCase()}
+          </h2>
+          <p className="featuredDescription">
+            {isMusic
+              ? "Current US iTunes Store charts, with artists ranked by chart appearances."
+              : "RAWG popularity for 2020s console exclusives (PC releases allowed) and Steam games from all years; Adults Only and unrated games are omitted."}
+          </p>
+        </div>
+
+        <div className="featuredContent">
+          {isLoading ? (
+            <p className="featuredLoading" role="status">
+              Loading featured {mainCategory}...
+            </p>
+          ) : error ? (
+            <ApiError error={error} onRetry={onRetry} compact />
+          ) : isCompactViewport ? (
+            <div className="featuredMobileCarousel">
+              <div className="subcategoryTag featuredMobileNav">
+                <button
+                  type="button"
+                  aria-label={`Previous featured ${mainCategory} category`}
+                  onClick={() => changeActiveRow(-1, "left")}
+                >
+                  {"<"}
+                </button>
+                <div className="featuredMobileNavHeading" aria-live="polite">
+                  <span className="subcategoryTitle">
+                    {activeRow.title}
+                  </span>
+                  <span className="featuredMobilePosition">
+                    {activeRowIndex + 1} / {rows.length}
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  aria-label={`Next featured ${mainCategory} category`}
+                  onClick={() => changeActiveRow(1, "right")}
+                >
+                  {">"}
+                </button>
+              </div>
+              <p className="featuredMobileDescription">
+                {activeRow.description}
+              </p>
+              <div
+                className={`featuredMobileRow slide-${direction}`}
+                key={activeRow.title}
+              >
+                <FeaturedRow
+                  {...activeRow}
+                  hideHeading
+                  onSelect={setSelectedItem}
+                />
+              </div>
+            </div>
+          ) : (
+            <div className="featuredRows featuredDesktopRows">
+              {rows.map((row) => (
+                <FeaturedRow
+                  key={row.title}
+                  {...row}
+                  onSelect={setSelectedItem}
+                />
+              ))}
+            </div>
+          )}
+        </div>
+      </section>
+
+      <FullCard
+        item={selectedItem}
+        customImages={customImages}
+        externalUrl={getHomeItemUrl(
+          selectedItem,
+          mainCategory,
+          isMusic
+            ? selectedItem?.type === "artist"
+              ? "artists"
+              : "albums"
+            : "popular",
+        )}
+        onClose={() => setSelectedItem(null)}
+        onNavigate={(targetItem) => {
+          const itemToNavigate = targetItem || selectedItem;
+          const subcategory = isMusic
+            ? itemToNavigate?.type === "artist"
+              ? "artists"
+              : "albums"
+            : "popular";
+          const searchState = getHomeSearchState(
+            itemToNavigate,
+            mainCategory,
+            subcategory,
+          );
+          if (searchState) navigate("/results", { state: searchState });
+        }}
+      />
+    </>
+  );
+}
 
 /**
  * Manages a horizontal category section (e.g., Music, Games) with
@@ -280,6 +553,16 @@ export default function Home() {
     music: { genres: [], albums: [], artists: [] },
     games: { genres: [], popular: [], consoles: [] },
   });
+  const [featuredContent, setFeaturedContent] = useState({
+    music: null,
+    games: null,
+  });
+  const [featuredErrors, setFeaturedErrors] = useState({
+    music: null,
+    games: null,
+  });
+  const [isFeaturedLoading, setIsFeaturedLoading] = useState(true);
+  const [featuredRetryCount, setFeaturedRetryCount] = useState(0);
 
   // Fetch initial home screen data when component mounts
   useEffect(() => {
@@ -287,6 +570,29 @@ export default function Home() {
       .then((data) => setCategory(data))
       .catch((err) => console.error("Fetch error:", err));
   }, []);
+
+  useEffect(() => {
+    let isMounted = true;
+    fetchFeaturedContent()
+      .then(({ music, musicError, games, gamesError }) => {
+        if (!isMounted) return;
+        setFeaturedContent({ music, games });
+        setFeaturedErrors({ music: musicError, games: gamesError });
+      })
+      .catch((error) => {
+        console.error("Could not load featured home content:", error);
+        if (isMounted) {
+          setFeaturedErrors({ music: error, games: error });
+        }
+      })
+      .finally(() => {
+        if (isMounted) setIsFeaturedLoading(false);
+      });
+
+    return () => {
+      isMounted = false;
+    };
+  }, [featuredRetryCount]);
 
   useEffect(() => {
     const mediaQuery = window.matchMedia("(max-width: 800px)");
@@ -454,21 +760,31 @@ export default function Home() {
       {/* Dynamic Category Blocks Container */}
       <div className="display-container">
         {Object.entries(category).map(
-          ([mainCategory, subcategories], index, array) => (
+          ([mainCategory, subcategories], index) => (
             <React.Fragment key={mainCategory}>
-              <CategoryBlock
-                mainCategory={mainCategory}
-                subcategories={subcategories}
-                customImages={customImages}
-              />
-              {/* Render a divider line between categories, except after the last one */}
-              {index < array.length - 1 && (
+              {index > 0 && (
                 <div className="smm-divider-container" aria-hidden="true">
                   <span className="smm-divider-line" />
                   <span className="smm-divider-mark">SMM</span>
                   <span className="smm-divider-line" />
                 </div>
               )}
+              <FeaturedCategoryBlock
+                mainCategory={mainCategory}
+                content={featuredContent[mainCategory]}
+                error={featuredErrors[mainCategory]}
+                isLoading={isFeaturedLoading}
+                isCompactViewport={isCompactViewport}
+                onRetry={() => {
+                  setIsFeaturedLoading(true);
+                  setFeaturedRetryCount((count) => count + 1);
+                }}
+              />
+              <CategoryBlock
+                mainCategory={mainCategory}
+                subcategories={subcategories}
+                customImages={customImages}
+              />
             </React.Fragment>
           ),
         )}

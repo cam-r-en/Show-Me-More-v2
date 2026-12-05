@@ -2,10 +2,28 @@ import { FALLBACK_GAME_IMAGE } from "../itemResults/gameResults.js";
 
 const FALLBACK_ALBUM_IMAGE = `${import.meta.env.BASE_URL}imgs/Default%20%5BAlbums%5D.png`;
 const FALLBACK_ARTIST_IMAGE = `${import.meta.env.BASE_URL}imgs/Default%20%5BArtists%5D.png`;
+const FALLBACK_SONG_IMAGE = `${import.meta.env.BASE_URL}imgs/Default%20%5BSongs%5D.png`;
 
 // Ignore punctuation and letter case when comparing provider search results.
 export const normalizeMusicName = (name) =>
   name.toLowerCase().replace(/[^a-z0-9]/g, "");
+
+export const isSingleMusicRelease = (item) => {
+  const releaseType = String(
+    item?.albumType || item?.collectionType || "",
+  ).toLowerCase();
+  const releaseName = String(
+    item?.collectionName || item?.album?.name || item?.album || "",
+  );
+  const isEp =
+    releaseType === "ep" || /\bep(?:\]|\))?$/i.test(releaseName.trim());
+  if (isEp) return false;
+
+  return (
+    releaseType === "single" ||
+    /\s[-–—]\s*single$/i.test(releaseName)
+  );
+};
 
 // Filter non-standard releases out of artist album and track highlights.
 export const isNonStandardAlbumTitle = (title) => {
@@ -74,6 +92,7 @@ export const getFallbackItemImage = (item) => {
   const type = (item?.type || item?.mediaType || "").toLowerCase();
   if (type === "game") return FALLBACK_GAME_IMAGE;
   if (type === "artist") return FALLBACK_ARTIST_IMAGE;
+  if (type === "song") return FALLBACK_SONG_IMAGE;
   return FALLBACK_ALBUM_IMAGE;
 };
 
@@ -141,7 +160,7 @@ export const toPlainText = (value, firstParagraph = false) => {
   return `${excerpt.slice(0, wordBoundary).trimEnd().replace(/[.,!?;:]+$/, "")}...`;
 };
 
-const formatDisplayDate = (value) => {
+export const formatDisplayDate = (value) => {
   const match = String(value).match(
     /^(\d{4})-(\d{1,2})-(\d{1,2})(?:[T\s].*)?$/,
   );
@@ -183,6 +202,18 @@ export const getItemDetails = (item) => {
       details.push({ label, value });
     }
   };
+  const formatCreditNames = (value) => {
+    const credits = Array.isArray(value) ? value : [value];
+    return [
+      ...new Set(
+        credits
+          .map((credit) =>
+            typeof credit === "string" ? credit : credit?.name || "",
+          )
+          .filter(Boolean),
+      ),
+    ].join(", ");
+  };
 
   // Normalize provider-specific creator fields to one human-readable label.
   const creator = item.creator || item.author || item.developers || item.developer || item.director || item.artist;
@@ -194,7 +225,7 @@ export const getItemDetails = (item) => {
           ? "Developer"
           : item.director
             ? "Director"
-            : item.type === "album"
+            : ["album", "song"].includes(item.type)
               ? "Artist"
               : "Creator";
     addDetail(creatorLabel, creator);
@@ -208,6 +239,25 @@ export const getItemDetails = (item) => {
     addDetail("Genres", genreList);
   } else if (!isGenreItem && (item.genre || item.primaryGenreName)) {
     addDetail("Genres", item.genre || item.primaryGenreName);
+  }
+
+  if (item.type === "song") {
+    if (!item.isSingleRelease && !isSingleMusicRelease(item)) {
+      addDetail(
+        "Album",
+        item.collectionName ||
+          item.album?.name ||
+          (typeof item.album === "string" ? item.album : ""),
+      );
+    }
+    addDetail("Featuring", formatCreditNames(item.featuredArtists));
+    addDetail("Writers", formatCreditNames(item.writers));
+    addDetail("Composers", formatCreditNames(item.composers));
+    addDetail("Lyricists", formatCreditNames(item.lyricists));
+    addDetail("Producers", formatCreditNames(item.producers));
+    addDetail("Labels", formatCreditNames(item.labels));
+  } else if (["artist", "album", "music"].includes(item.type)) {
+    addDetail("Labels", formatCreditNames(item.labels));
   }
 
   // Game detail cards expose their available RAWG platforms as one readable field.

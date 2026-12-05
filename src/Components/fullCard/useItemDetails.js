@@ -6,6 +6,9 @@ import {
 import { getSpotifyAccessToken } from "../homeAPI.js";
 import {
   fetchSpotifyAlbumTracks,
+  fetchMusicBrainzAlbumLabels,
+  fetchMusicBrainzArtistLabels,
+  fetchMusicBrainzRecordingCredits,
   fetchWikipediaArtistSummary,
   fetchWikipediaSummary,
   lookupItunes,
@@ -13,7 +16,9 @@ import {
   searchSpotifyItem,
 } from "./mediaAPI.js";
 import {
+  isSingleMusicRelease,
   isNonStandardAlbumTitle,
+  formatTrackDuration,
   normalizeMusicName,
   parseTrackCredits,
   splitArtistCredits,
@@ -38,7 +43,16 @@ async function searchItunes(entity, term, attribute) {
 
 function withLoggedFallback(promise, message, fallback) {
   return promise.catch((error) => {
-    console.error(message, error);
+    if (error?.name === "MusicBrainzRequestError" && error.retryable) {
+      const optionalDetails = message
+        .replace(/^Error fetching /, "")
+        .replace(/ from MusicBrainz:?$/, "");
+      console.warn(
+        `MusicBrainz is temporarily unavailable; ${optionalDetails} will be omitted.`,
+      );
+    } else {
+      console.error(message, error);
+    }
     return fallback;
   });
 }
@@ -54,6 +68,34 @@ function matchesArtistCredit(artistCredit, selectedArtist) {
   );
 }
 
+function getArtistCreditNames(credits) {
+  const values = Array.isArray(credits) ? credits : [credits];
+  return new Set(
+    values
+      .flatMap((credit) => {
+        const name = typeof credit === "string" ? credit : credit?.name || "";
+        return [name, ...splitArtistCredits(name)];
+      })
+      .map(normalizeMusicName)
+      .filter(Boolean),
+  );
+}
+
+function isOfficialAlbumTrack(track, albumArtist) {
+  if (
+    !albumArtist ||
+    /^(?:various artists?|unknown artist)$/i.test(albumArtist.trim())
+  ) {
+    return true;
+  }
+  const albumCredits = getArtistCreditNames(albumArtist);
+  const trackCredits = getArtistCreditNames(
+    track.artists?.length ? track.artists : track.artistName,
+  );
+  if (!trackCredits.size) return true;
+  return [...trackCredits].some((credit) => albumCredits.has(credit));
+}
+
 function getAlbumEditionBaseTitle(title) {
   return String(title || "")
     .replace(
@@ -65,6 +107,23 @@ function getAlbumEditionBaseTitle(title) {
       "",
     )
     .trim();
+}
+
+async function fetchWikipediaAlbumSummary(albumTitle, artistName) {
+  const titleCandidates = [
+    ...new Set([getAlbumEditionBaseTitle(albumTitle), albumTitle].filter(Boolean)),
+  ];
+
+  for (const title of titleCandidates) {
+    const details = await fetchWikipediaSummary(
+      `${artistName} ${title}`.trim(),
+      title,
+      artistName,
+    );
+    if (details.bio) return details;
+  }
+
+  return {};
 }
 
 function getAlbumTrack(track, albumArtist) {
@@ -105,6 +164,18 @@ function getAlbumTrack(track, albumArtist) {
 
   return {
     name: parsedCredits.title,
+    trackId: track.trackId || null,
+    collectionId: track.collectionId || null,
+    collectionName: track.collectionName || null,
+    collectionArtistName: track.collectionArtistName || null,
+    collectionType: track.collectionType || null,
+    albumType: track.albumType || null,
+    trackCount: Number(track.trackCount) || null,
+    collectionViewUrl: track.collectionViewUrl || null,
+    artistName: track.artistName || albumArtist,
+    releaseDate: track.releaseDate || null,
+    primaryGenreName: track.primaryGenreName || null,
+    country: track.country || null,
     externalUrl:
       track.trackViewUrl ||
       track.externalUrl ||
@@ -211,6 +282,131 @@ export function useItemDetails(item) {
         );
       }
     // iTunes supplies album metadata; Wikipedia supplies a linked description.
+    } else if (resolvedType === "song") {
+      const artistName =
+        item.artist || item.artistName || item.subtitle || "";
+      const noSongCredits = {
+        writers: [],
+        composers: [],
+        lyricists: [],
+        producers: [],
+        labels: [],
+        creditsSourceUrl: "",
+      };
+      pendingRequests.push(
+        Promise.all([
+          (async () => {
+            const lookupTracks = item.trackId
+              ? await withLoggedFallback(
+                  lookupItunes(item.trackId, "song", { limit: 1 }),
+                  "Error fetching song metadata from iTunes:",
+                  [],
+                )
+              : [];
+            const lookupTrack = lookupTracks.find(
+              (candidate) => candidate.wrapperType === "track",
+            );
+            if (
+              lookupTrack?.releaseDate &&
+              (lookupTrack.previewUrl || item.previewUrl)
+            ) {
+              return lookupTrack;
+            }
+
+            const searchTracks = artistName
+              ? await withLoggedFallback(
+                  searchItunes("song", `${itemName} ${artistName}`),
+                  "Error searching iTunes for song metadata:",
+                  [],
+                )
+              : [];
+            const normalizedTitle = normalizeMusicName(
+              parseTrackCredits(itemName).title,
+            );
+            const searchTrack = searchTracks.find(
+              (candidate) =>
+                candidate.wrapperType === "track" &&
+                normalizeMusicName(
+                  parseTrackCredits(candidate.trackName).title,
+                ) === normalizedTitle &&
+                matchesArtistCredit(candidate.artistName, artistName),
+            );
+
+            const matchedTrack = lookupTrack || searchTrack;
+            if (!matchedTrack) return null;
+            let releaseDate =
+              lookupTrack?.releaseDate || searchTrack?.releaseDate || null;
+            const collectionId =
+              matchedTrack.collectionId || item.collectionId;
+            if (!releaseDate && collectionId) {
+              const collectionRecords = await withLoggedFallback(
+                lookupItunes(collectionId, "song", { limit: 1 }),
+                "Error fetching song album release date from iTunes:",
+                [],
+              );
+              releaseDate =
+                collectionRecords.find(
+                  (candidate) => candidate.wrapperType === "collection",
+                )?.releaseDate || null;
+            }
+
+            return {
+              ...matchedTrack,
+              releaseDate,
+              previewUrl: lookupTrack?.previewUrl || searchTrack?.previewUrl,
+            };
+          })(),
+          artistName
+            ? withLoggedFallback(
+                fetchMusicBrainzRecordingCredits(
+                  itemName,
+                  artistName,
+                  item.collectionName || item.album || "",
+                  item.country || "",
+                ),
+                "Error fetching song credits from MusicBrainz:",
+                noSongCredits,
+              )
+            : Promise.resolve(noSongCredits),
+        ]).then(([track, credits]) => {
+          if (!isMounted) return;
+          const genres =
+            item.genres?.length > 0
+              ? item.genres
+              : track?.primaryGenreName || item.primaryGenreName
+                ? [track?.primaryGenreName || item.primaryGenreName]
+                : [];
+          const collectionName =
+            item.collectionName || track?.collectionName || item.album;
+          const collectionType =
+            track?.collectionType || item.collectionType;
+          const albumType = track?.albumType || item.albumType;
+          const collectionViewUrl =
+            item.collectionViewUrl || track?.collectionViewUrl || "";
+          updateExtraDetails({
+            tags: genres,
+            collectionName,
+            collectionArtistName:
+              item.collectionArtistName || track?.collectionArtistName || "",
+            collectionType,
+            albumType,
+            trackCount: Number(item.trackCount || track?.trackCount) || null,
+            collectionViewUrl,
+            isSingleRelease: isSingleMusicRelease({
+              collectionName,
+              collectionType,
+              albumType,
+            }),
+            releaseDate:
+              item.releaseDate || track?.releaseDate || item.released || null,
+            length:
+              item.length ||
+              formatTrackDuration(item.durationMs || track?.trackTimeMillis),
+            previewUrl: item.previewUrl || track?.previewUrl || "",
+            ...credits,
+          });
+        }),
+      );
     } else if (resolvedType === "album" || resolvedType === "music") {
       const creatorName = item.creator || item.artist || item.subtitle || "";
       const searchTerm = `${creatorName} ${itemName}`.trim();
@@ -224,7 +420,7 @@ export function useItemDetails(item) {
                 [],
               ),
           withLoggedFallback(
-            fetchWikipediaSummary(searchTerm, itemName, creatorName),
+            fetchWikipediaAlbumSummary(itemName, creatorName),
             "Error fetching album description:",
             {},
           ),
@@ -296,10 +492,22 @@ export function useItemDetails(item) {
               [],
             )
           : [];
-        let tracklist = itunesTracks
-          .filter((track) => track.wrapperType === "track")
+        const itunesTrackRecords = itunesTracks.filter(
+          (track) => track.wrapperType === "track",
+        );
+        let tracklist = itunesTrackRecords
+          .filter((track) => isOfficialAlbumTrack(track, creatorName))
           .map((track) => getAlbumTrack(track, creatorName));
-        if (!tracklist.length) {
+        const expectedTrackCount =
+          Number(album?.trackCount) ||
+          Number(item.trackCount) ||
+          Number(spotifyAlbum?.trackCount) ||
+          0;
+        if (
+          !itunesTrackRecords.length ||
+          (expectedTrackCount > 0 &&
+            itunesTrackRecords.length < expectedTrackCount)
+        ) {
           if (!spotifyToken) {
             spotifyToken = await withLoggedFallback(
               getSpotifyAccessToken(),
@@ -321,9 +529,11 @@ export function useItemDetails(item) {
               "Error fetching album tracklist from Spotify:",
               [],
             );
-            tracklist = spotifyTracks.map((track) =>
-              getAlbumTrack(track, creatorName),
-            );
+            if (spotifyTracks.length > itunesTrackRecords.length) {
+              tracklist = spotifyTracks
+                .filter((track) => isOfficialAlbumTrack(track, creatorName))
+                .map((track) => getAlbumTrack(track, creatorName));
+            }
           }
         }
         let artistRecord = null;
@@ -367,6 +577,11 @@ export function useItemDetails(item) {
 
         updateExtraDetails({
           tags: genres,
+          collectionViewUrl:
+            item.collectionViewUrl ||
+            album?.collectionViewUrl ||
+            itunesTrackRecords[0]?.collectionViewUrl ||
+            "",
           releaseDate:
             album?.releaseDate?.slice(0, 10) ||
             spotifyAlbum?.releaseDate ||
@@ -379,6 +594,17 @@ export function useItemDetails(item) {
           ...wikiDetails,
         });
         }),
+      );
+      pendingRequests.push(
+        withLoggedFallback(
+          fetchMusicBrainzAlbumLabels(
+            itemName,
+            creatorName,
+            item.country || "",
+          ),
+          "Error fetching album labels from MusicBrainz:",
+          [],
+        ).then((labels) => updateExtraDetails({ labels })),
       );
     // iTunes supplies artist genres and popular tracks/albums; Wikipedia supplies the bio.
     } else if (resolvedType === "artist") {
@@ -394,7 +620,12 @@ export function useItemDetails(item) {
             "Error fetching artist description:",
             {},
           ),
-        ]).then(async ([artists, wikiDetails]) => {
+          withLoggedFallback(
+            fetchMusicBrainzArtistLabels(itemName),
+            "Error fetching artist labels from MusicBrainz:",
+            [],
+          ),
+        ]).then(async ([artists, wikiDetails, labels]) => {
         if (!isMounted) return;
         const artist =
           artists.find((candidate) =>
@@ -465,8 +696,23 @@ export function useItemDetails(item) {
           })
           .slice(0, 5)
           .map((track) => ({
+            id: track.trackId,
+            type: "song",
             name: track.trackName,
+            trackId: track.trackId,
+            collectionId: track.collectionId,
+            collectionName: track.collectionName,
+            collectionArtistName: track.collectionArtistName,
+            collectionType: track.collectionType,
+            albumType: track.albumType,
+            trackCount: track.trackCount,
+            artistName: track.artistName,
             imageUrl: track.artworkUrl100 || "",
+            releaseDate: track.releaseDate,
+            primaryGenreName: track.primaryGenreName,
+            country: track.country,
+            durationMs: track.trackTimeMillis,
+            length: formatTrackDuration(track.trackTimeMillis),
             externalUrl: track.trackViewUrl,
           }));
         const uniqueAlbums = new Map();
@@ -506,6 +752,7 @@ export function useItemDetails(item) {
           tags: artist?.primaryGenreName ? [artist.primaryGenreName] : [],
           topTracks,
           topAlbums,
+          labels,
           ...wikiDetails,
         });
         }),
@@ -552,6 +799,48 @@ export function useItemDetails(item) {
       tracklist: currentExtraDetails?.tracklist || [],
       length: currentExtraDetails?.length || item.length,
       releaseDate: currentExtraDetails?.releaseDate || item.releaseDate,
+      trackCount: currentExtraDetails?.trackCount || item.trackCount,
+      collectionArtistName:
+        currentExtraDetails?.collectionArtistName || item.collectionArtistName,
+      collectionType: currentExtraDetails?.collectionType || item.collectionType,
+      albumType: currentExtraDetails?.albumType || item.albumType,
+      previewUrl: currentExtraDetails?.previewUrl || item.previewUrl,
+      primaryGenreName:
+        currentExtraDetails?.tags?.[0] || item.primaryGenreName,
+      collectionName:
+        currentExtraDetails?.collectionName ||
+        item.collectionName ||
+        item.album,
+      collectionViewUrl:
+        currentExtraDetails?.collectionViewUrl ||
+        item.collectionViewUrl ||
+        item.album?.collectionViewUrl,
+      isSingleRelease:
+        currentExtraDetails?.isSingleRelease ??
+        item.isSingleRelease ??
+        isSingleMusicRelease(item),
+      writers:
+        currentExtraDetails?.writers?.length > 0
+          ? currentExtraDetails.writers
+          : item.writers || [],
+      composers:
+        currentExtraDetails?.composers?.length > 0
+          ? currentExtraDetails.composers
+          : item.composers || [],
+      lyricists:
+        currentExtraDetails?.lyricists?.length > 0
+          ? currentExtraDetails.lyricists
+          : item.lyricists || [],
+      producers:
+        currentExtraDetails?.producers?.length > 0
+          ? currentExtraDetails.producers
+          : item.producers || [],
+      labels:
+        currentExtraDetails?.labels?.length > 0
+          ? currentExtraDetails.labels
+          : item.labels || [],
+      creditsSourceUrl:
+        currentExtraDetails?.creditsSourceUrl || item.creditsSourceUrl,
       developers: currentExtraDetails?.developers || item.developers || item.developer,
       rating: currentExtraDetails?.userRating || item.rating,
       esrbRating: currentExtraDetails?.esrbRating || item.esrbRating,

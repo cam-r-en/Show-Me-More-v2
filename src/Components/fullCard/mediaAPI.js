@@ -1,15 +1,236 @@
-import { normalizeMusicName } from "./utility.js";
+import {
+  normalizeMusicName,
+  splitArtistCredits,
+} from "./utility.js";
 
 const deezerRelatedArtistCache = new Map();
 const deezerArtistImageCache = new Map();
 const musicBrainzAlbumTagCache = new Map();
+const musicBrainzSongCreditCache = new Map();
+const musicBrainzLabelCache = new Map();
 const deezerRequestQueue = [];
 const DEEZER_REQUEST_INTERVAL_MS = 250;
 const DEEZER_MAX_CONCURRENT_REQUESTS = 2;
+const MUSICBRAINZ_REQUEST_INTERVAL_MS = 1100;
+const MUSICBRAINZ_MAX_RETRIES = 2;
 let deezerJsonpSequence = 0;
 let deezerActiveRequests = 0;
 let deezerNextRequestAt = 0;
 let deezerQueueTimer = null;
+let musicBrainzRequestQueue = Promise.resolve();
+let musicBrainzNextRequestAt = 0;
+
+function getRetryAfterMs(value) {
+  if (!value) return 0;
+  const seconds = Number(value);
+  if (Number.isFinite(seconds)) return Math.max(0, seconds * 1000);
+  const retryAt = Date.parse(value);
+  return Number.isNaN(retryAt) ? 0 : Math.max(0, retryAt - Date.now());
+}
+
+function createMusicBrainzRequestError(requestLabel, status, retryable) {
+  const statusText = status ? `: ${status}` : "";
+  const failureText = retryable ? "failed after retries" : "failed";
+  const error = new Error(
+    `MusicBrainz ${requestLabel} ${failureText}${statusText}`,
+  );
+  error.name = "MusicBrainzRequestError";
+  error.status = status;
+  error.retryable = retryable;
+  return error;
+}
+
+function fetchMusicBrainzJson(url, requestLabel) {
+  const request = musicBrainzRequestQueue.then(async () => {
+    for (let attempt = 0; attempt <= MUSICBRAINZ_MAX_RETRIES; attempt++) {
+      const delay = musicBrainzNextRequestAt - Date.now();
+      if (delay > 0) {
+        await new Promise((resolve) => setTimeout(resolve, delay));
+      }
+
+      musicBrainzNextRequestAt = Date.now() + MUSICBRAINZ_REQUEST_INTERVAL_MS;
+      let response;
+      try {
+        response = await fetch(url, {
+          headers: { Accept: "application/json" },
+        });
+      } catch {
+        if (attempt === MUSICBRAINZ_MAX_RETRIES) {
+          throw createMusicBrainzRequestError(requestLabel, null, true);
+        }
+        await new Promise((resolve) =>
+          setTimeout(resolve, 1000 * 2 ** attempt),
+        );
+        continue;
+      }
+
+      if (response.ok) return response.json();
+
+      const retryableStatus = [429, 500, 502, 503, 504].includes(
+        response.status,
+      );
+      if (!retryableStatus || attempt === MUSICBRAINZ_MAX_RETRIES) {
+        throw createMusicBrainzRequestError(
+          requestLabel,
+          response.status,
+          retryableStatus,
+        );
+      }
+
+      const retryDelay = Math.max(
+        getRetryAfterMs(response.headers.get("Retry-After")),
+        1000 * 2 ** attempt,
+      );
+      await new Promise((resolve) =>
+        setTimeout(resolve, Math.max(
+          retryDelay,
+          musicBrainzNextRequestAt - Date.now(),
+        )),
+      );
+    }
+    throw createMusicBrainzRequestError(requestLabel, null, true);
+  });
+  musicBrainzRequestQueue = request.catch(() => {});
+  return request;
+}
+
+function matchesMusicBrainzArtistCredit(artistCredit = [], artistName) {
+  const selectedArtists = splitArtistCredits(artistName).map(
+    normalizeMusicName,
+  );
+  const fullCredit = normalizeMusicName(
+    artistCredit
+      .map((credit) => `${credit.name || credit.artist?.name || ""}${credit.joinphrase || ""}`)
+      .join(""),
+  );
+  return (
+    fullCredit === normalizeMusicName(artistName) ||
+    artistCredit.some((credit) =>
+      selectedArtists.includes(
+        normalizeMusicName(credit.artist?.name || credit.name || ""),
+      ),
+    )
+  );
+}
+
+export async function fetchMusicBrainzArtistLabels(artistName) {
+  if (!artistName) return [];
+
+  const cacheKey = `artist::${normalizeMusicName(artistName)}`;
+  if (!musicBrainzLabelCache.has(cacheKey)) {
+    const request = (async () => {
+      const params = new URLSearchParams({
+        query: `artist:"${artistName.replace(/["\\]/g, "\\$&")}"`,
+        fmt: "json",
+        limit: "10",
+      });
+      const searchResults = await fetchMusicBrainzJson(
+        `https://musicbrainz.org/ws/2/artist/?${params.toString()}`,
+        "artist label search",
+      );
+      const artist = (searchResults.artists || []).find(
+        (candidate) =>
+          normalizeMusicName(candidate.name) ===
+          normalizeMusicName(artistName),
+      );
+      if (!artist?.id) return [];
+
+      const detailsParams = new URLSearchParams({
+        inc: "label-rels",
+        fmt: "json",
+      });
+      const details = await fetchMusicBrainzJson(
+        `https://musicbrainz.org/ws/2/artist/${encodeURIComponent(artist.id)}?${detailsParams.toString()}`,
+        "artist label details",
+      );
+      return [
+        ...new Set(
+          (details.relations || [])
+            .map((relation) => relation.label?.name)
+            .filter(Boolean),
+        ),
+      ];
+    })().catch((error) => {
+      musicBrainzLabelCache.delete(cacheKey);
+      throw error;
+    });
+    musicBrainzLabelCache.set(cacheKey, request);
+  }
+
+  return musicBrainzLabelCache.get(cacheKey);
+}
+
+export async function fetchMusicBrainzAlbumLabels(
+  albumName,
+  artistName,
+  country = "",
+) {
+  if (!albumName || !artistName) return [];
+
+  const cacheKey = [
+    "album",
+    normalizeMusicName(albumName),
+    normalizeMusicName(artistName),
+    String(country).toUpperCase(),
+  ].join("::");
+  if (!musicBrainzLabelCache.has(cacheKey)) {
+    const request = (async () => {
+      const params = new URLSearchParams({
+        query: `release:"${albumName.replace(/["\\]/g, "\\$&")}" AND artist:"${artistName.replace(/["\\]/g, "\\$&")}"`,
+        fmt: "json",
+        limit: "10",
+      });
+      const searchResults = await fetchMusicBrainzJson(
+        `https://musicbrainz.org/ws/2/release/?${params.toString()}`,
+        "album label search",
+      );
+      const releases = (searchResults.releases || [])
+        .filter(
+          (release) =>
+            normalizeMusicName(release.title) ===
+              normalizeMusicName(albumName) &&
+            matchesMusicBrainzArtistCredit(
+              release["artist-credit"] || [],
+              artistName,
+            ),
+        )
+        .sort(
+          (left, right) =>
+            Number(right.status === "Official") * 2 +
+            Number(Boolean(country && right.country === country)) -
+            (Number(left.status === "Official") * 2 +
+              Number(Boolean(country && left.country === country))),
+        );
+
+      for (const candidate of releases.slice(0, 3)) {
+        const detailsParams = new URLSearchParams({
+          inc: "labels",
+          fmt: "json",
+        });
+        const details = await fetchMusicBrainzJson(
+          `https://musicbrainz.org/ws/2/release/${encodeURIComponent(candidate.id)}?${detailsParams.toString()}`,
+          "album label details",
+        );
+        const labels = [
+          ...new Set(
+            (details["label-info"] || [])
+              .map((labelInfo) => labelInfo.label?.name)
+              .filter(Boolean),
+          ),
+        ];
+        if (labels.length) return labels;
+      }
+
+      return [];
+    })().catch((error) => {
+      musicBrainzLabelCache.delete(cacheKey);
+      throw error;
+    });
+    musicBrainzLabelCache.set(cacheKey, request);
+  }
+
+  return musicBrainzLabelCache.get(cacheKey);
+}
 
 // Query Apple's public catalog without requiring an API key.
 export async function searchItunes(entity, term, options = {}) {
@@ -425,17 +646,11 @@ export async function fetchMusicBrainzAlbumTags(albumName, artistName) {
         fmt: "json",
         limit: "10",
       });
-      const response = await fetch(
+      const data = await fetchMusicBrainzJson(
         `https://musicbrainz.org/ws/2/release-group/?${params.toString()}`,
-        { headers: { Accept: "application/json" } },
+        "album tag search",
       );
-      if (!response.ok) {
-        throw new Error(
-          `MusicBrainz album tag search failed: ${response.status}`,
-        );
-      }
 
-      const data = await response.json();
       const releaseGroup = (data["release-groups"] || []).find(
         (candidate) =>
           normalizeMusicName(candidate.title) ===
@@ -455,4 +670,205 @@ export async function fetchMusicBrainzAlbumTags(albumName, artistName) {
   }
 
   return musicBrainzAlbumTagCache.get(cacheKey);
+}
+
+export async function fetchMusicBrainzRecordingCredits(
+  trackName,
+  artistName,
+  albumName = "",
+  country = "",
+) {
+  if (!trackName || !artistName) {
+    return {
+      writers: [],
+      composers: [],
+      lyricists: [],
+      producers: [],
+      labels: [],
+      creditsSourceUrl: "",
+    };
+  }
+
+  const cacheKey = [
+    normalizeMusicName(trackName),
+    normalizeMusicName(artistName),
+    normalizeMusicName(albumName),
+    String(country).toUpperCase(),
+  ].join("::");
+  if (!musicBrainzSongCreditCache.has(cacheKey)) {
+    const request = (async () => {
+      const escapeSearchValue = (value) => value.replace(/["\\]/g, "\\$&");
+      const baseTrackName = trackName
+        .replace(
+          /\s*(?:\([^)]*(?:version|edit|remix|live|acoustic|instrumental|radio|remaster|feat|ft\.?|with)[^)]*\)|\[[^\]]*(?:version|edit|remix|live|acoustic|instrumental|radio|remaster|feat|ft\.?|with)[^\]]*\])\s*$/i,
+          "",
+        )
+        .trim();
+      const searchTitles = [...new Set([trackName, baseTrackName])].filter(
+        Boolean,
+      );
+      const normalizedSearchTitles = new Set(
+        searchTitles.map(normalizeMusicName),
+      );
+      let matchingRecordings = [];
+      for (const searchTitle of searchTitles) {
+        const query = [
+          `recording:"${escapeSearchValue(searchTitle)}"`,
+          `artist:"${escapeSearchValue(artistName)}"`,
+          albumName ? `release:"${escapeSearchValue(albumName)}"` : "",
+        ]
+          .filter(Boolean)
+          .join(" AND ");
+        const params = new URLSearchParams({
+          query,
+          fmt: "json",
+          limit: "10",
+        });
+        const searchResults = await fetchMusicBrainzJson(
+          `https://musicbrainz.org/ws/2/recording/?${params.toString()}`,
+          "song credit search",
+        );
+        matchingRecordings = (searchResults.recordings || []).filter(
+          (recording) => {
+            if (
+              !normalizedSearchTitles.has(normalizeMusicName(recording.title))
+            ) {
+              return false;
+            }
+
+            return matchesMusicBrainzArtistCredit(
+              recording["artist-credit"] || [],
+              artistName,
+            );
+          },
+        );
+        if (matchingRecordings.length) break;
+      }
+
+      const normalizedAlbumName = normalizeMusicName(albumName);
+      matchingRecordings.sort((left, right) => {
+        const getScore = (recording) => {
+          const matchesAlbum =
+            normalizedAlbumName &&
+            (recording.releases || []).some(
+              (release) =>
+                normalizeMusicName(release.title) === normalizedAlbumName,
+            );
+          const isAlternate =
+            /\b(?:live|karaoke|cover|instrumental)\b/i.test(
+              recording.disambiguation || "",
+            );
+          return Number(Boolean(matchesAlbum)) * 2 - Number(isAlternate);
+        };
+        return getScore(right) - getScore(left);
+      });
+
+      const match = matchingRecordings[0];
+      if (!match?.id) {
+        return {
+          writers: [],
+          composers: [],
+          lyricists: [],
+          producers: [],
+          labels: [],
+          creditsSourceUrl: "",
+        };
+      }
+
+      const recordingParams = new URLSearchParams({
+        inc: "artist-rels+work-rels+releases+artist-credits",
+        fmt: "json",
+      });
+      const recording = await fetchMusicBrainzJson(
+        `https://musicbrainz.org/ws/2/recording/${encodeURIComponent(match.id)}?${recordingParams.toString()}`,
+        "song credit details",
+      );
+      const credits = {
+        writers: new Set(),
+        composers: new Set(),
+        lyricists: new Set(),
+        producers: new Set(),
+      };
+      const addRelations = (relations = []) => {
+        relations.forEach((relation) => {
+          const type = String(relation.type || "").toLowerCase();
+          const name =
+            relation.artist?.name ||
+            relation.label?.name ||
+            relation.recording?.title;
+          if (!name) return;
+
+          if (/\b(?:songwriter|writer)\b/.test(type)) {
+            credits.writers.add(name);
+          }
+          if (/\bcomposer\b/.test(type)) {
+            credits.composers.add(name);
+          }
+          if (/\blyricist\b/.test(type)) {
+            credits.lyricists.add(name);
+          }
+          if (/\bproducer\b/.test(type)) {
+            credits.producers.add(name);
+          }
+        });
+      };
+      addRelations(recording.relations);
+
+      const workId = recording.relations?.find((relation) => relation.work?.id)?.work.id;
+      if (workId) {
+        const workParams = new URLSearchParams({
+          inc: "artist-rels",
+          fmt: "json",
+        });
+        const work = await fetchMusicBrainzJson(
+          `https://musicbrainz.org/ws/2/work/${encodeURIComponent(workId)}?${workParams.toString()}`,
+          "song work credits",
+        );
+        addRelations(work.relations);
+      }
+
+      const releases = [...(recording.releases || [])].sort((left, right) => {
+        const getScore = (release) =>
+          Number(
+            Boolean(
+              normalizedAlbumName &&
+                normalizeMusicName(release.title) === normalizedAlbumName,
+            ),
+          ) *
+            2 +
+          Number(Boolean(country && release.country === country));
+        return getScore(right) - getScore(left);
+      });
+      const releaseId = releases[0]?.id;
+      let labels = [];
+      if (releaseId) {
+        const releaseParams = new URLSearchParams({
+          inc: "labels",
+          fmt: "json",
+        });
+        const release = await fetchMusicBrainzJson(
+          `https://musicbrainz.org/ws/2/release/${encodeURIComponent(releaseId)}?${releaseParams.toString()}`,
+          "song label lookup",
+        );
+        labels = (release["label-info"] || [])
+          .map((labelInfo) => labelInfo.label?.name)
+          .filter(Boolean);
+      }
+
+      return {
+        writers: [...credits.writers],
+        composers: [...credits.composers],
+        lyricists: [...credits.lyricists],
+        producers: [...credits.producers],
+        labels: [...new Set(labels)],
+        creditsSourceUrl: `https://musicbrainz.org/recording/${match.id}`,
+      };
+    })().catch((error) => {
+      musicBrainzSongCreditCache.delete(cacheKey);
+      throw error;
+    });
+    musicBrainzSongCreditCache.set(cacheKey, request);
+  }
+
+  return musicBrainzSongCreditCache.get(cacheKey);
 }

@@ -419,17 +419,18 @@ export default function Results() {
       <FullCard
         item={formatItemForModal(selectedItem)}
         onClose={() => setSelectedItem(null)}
-        onNavigate={() => {
-          if (!selectedItem) return;
+        onNavigate={(targetItem) => {
+          const itemToNavigate = targetItem || selectedItem;
+          if (!itemToNavigate) return;
 
-          const itemName = selectedItem.name || selectedItem.title;
+          const itemName = itemToNavigate.name || itemToNavigate.title;
           if (!itemName) return;
 
           setSelectedItem(null);
 
           if (
             location.state?.category === "Games" ||
-            selectedItem.type === "game"
+            itemToNavigate.type === "game"
           ) {
             // Reuse the Similar Title flow when asking RAWG for games like this one.
             navigate("/results", {
@@ -445,14 +446,29 @@ export default function Results() {
             return;
           }
 
-          if (selectedItem.type === "album") {
+          if (itemToNavigate.type === "song") {
+            navigate("/results", {
+              state: {
+                category: "Music",
+                subcategory: "songs",
+                subfield: "Similar Songs",
+                // Keep the selected track ID and artist so lookup resolves this exact song.
+                query: [itemToNavigate],
+                none: [],
+                lengths: [],
+              },
+            });
+            return;
+          }
+
+          if (itemToNavigate.type === "album") {
             navigate("/results", {
               state: {
                 category: "Music",
                 subcategory: "albums",
                 subfield: "Similar Albums",
                 // Retain provider IDs and credits for catalog-based matching.
-                query: [selectedItem],
+                query: [itemToNavigate],
                 none: [],
                 lengths: ["Doesn't Matter"],
               },
@@ -466,7 +482,7 @@ export default function Results() {
               subcategory: "artists",
               subfield: "Similar Artists",
               // Retain the artist ID so track-credit lookup can use the catalog.
-              query: [selectedItem],
+              query: [itemToNavigate],
               none: [],
               lengths: [],
             },

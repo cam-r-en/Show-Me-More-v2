@@ -1,5 +1,12 @@
-import { PLATFORM_IDS } from "./itemResults/platformIds.js";
-import { FALLBACK_GAME_IMAGE } from "./itemResults/gameResults.js";
+import {
+  isGameExclusiveToPlatforms,
+  PLATFORM_IDS,
+} from "./itemResults/platformIds.js";
+import {
+  FALLBACK_GAME_IMAGE,
+  hasExplicitAdultContentHints,
+  isAdultsOnlyGame,
+} from "./itemResults/gameResults.js";
 import {
   fetchDeezerArtistImage,
   fetchWikipediaArtistSummary,
@@ -11,6 +18,36 @@ import {
 const RAWG_API_KEY = import.meta.env.VITE_RAWG_API_KEY;
 const SPOTIFY_CLIENT_ID = import.meta.env.VITE_SPOTIFY_CLIENT_ID;
 const SPOTIFY_CLIENT_SECRET = import.meta.env.VITE_SPOTIFY_CLIENT_SECRET;
+const FEATURED_ITEM_COUNT = 8;
+const FEATURED_CHART_SIZE = 25;
+const RECENT_RELEASE_DAYS = 90;
+const FEATURED_GAME_PAGE_SIZE = FEATURED_ITEM_COUNT * 3;
+const FEATURED_EXCLUSIVE_GAME_PAGE_SIZE = 40;
+const FEATURED_EXCLUSIVE_GAME_MAX_PAGES = 4;
+const FEATURED_GAME_ESRB_RATINGS = new Set([
+  "everyone",
+  "everyone-10-plus",
+  "teen",
+  "mature",
+]);
+const FEATURED_GAME_DECADE_START_YEAR = 2020;
+const FEATURED_GAME_CONSOLES = [
+  {
+    name: "PlayStation",
+    platformIds: PLATFORM_IDS.playstation,
+    allowedPlatformIds: [...PLATFORM_IDS.playstation, ...PLATFORM_IDS.pc],
+  },
+  {
+    name: "Xbox",
+    platformIds: PLATFORM_IDS.xbox,
+    allowedPlatformIds: [...PLATFORM_IDS.xbox, ...PLATFORM_IDS.pc],
+  },
+  {
+    name: "Nintendo Switch",
+    platformIds: [7],
+    allowedPlatformIds: [7, ...PLATFORM_IDS.pc],
+  },
+];
 const publicAssetUrl = (path) =>
   `${import.meta.env.BASE_URL}${path.replace(/^\/+/, "")}`;
 
@@ -287,6 +324,317 @@ function createHomeItem(
     images: [{ url: finalImage }],
     icons: [{ url: finalImage }],
     ...extraProps,
+  };
+}
+
+async function fetchAppleMusicChart(chartType) {
+  const chartName = chartType === "songs" ? "topsongs" : "topalbums";
+  const response = await fetch(
+    `https://itunes.apple.com/us/rss/${chartName}/limit=${FEATURED_CHART_SIZE}/json`,
+  );
+  if (!response.ok) {
+    throw new Error(`iTunes chart request failed: ${response.status}`);
+  }
+
+  const data = await response.json();
+  if (!Array.isArray(data.feed?.entry)) {
+    throw new Error("iTunes chart response did not include results.");
+  }
+
+  return data.feed.entry.map((entry) => {
+    const artistUrl = entry["im:artist"]?.attributes?.href || "";
+    const artistId = artistUrl.match(/\/(\d+)(?:\?|$)/)?.[1] || null;
+    const images = entry["im:image"] || [];
+    const links = Array.isArray(entry.link)
+      ? entry.link
+      : entry.link
+        ? [entry.link]
+        : [];
+    const categories = Array.isArray(entry.category)
+      ? entry.category
+      : [entry.category];
+
+    return {
+      id: entry.id?.attributes?.["im:id"] || "",
+      name: entry["im:name"]?.label || "",
+      artistName: entry["im:artist"]?.label || "",
+      artistId,
+      artistUrl,
+      releaseDate: entry["im:releaseDate"]?.label || null,
+      artworkUrl100: images[images.length - 1]?.label || "",
+      url:
+        links.find(
+          (link) => link.attributes?.rel === "alternate",
+        )?.attributes?.href ||
+        entry.id?.label ||
+        "",
+      genres: categories
+        .map((category) => category?.attributes?.label)
+        .filter(Boolean)
+        .map((name) => ({ name })),
+    };
+  });
+}
+
+function getFeaturedChartImage(artworkUrl) {
+  return artworkUrl?.replace(/\/\d+x\d+bb\./, "/600x600bb.") || "";
+}
+
+function createFeaturedMusicItem(entry, type) {
+  const imageUrl = getFeaturedChartImage(entry.artworkUrl100);
+  const genres = (entry.genres || [])
+    .map((genre) => genre.name)
+    .filter((genre) => genre && genre !== "Music");
+  const commonDetails = {
+    artist: entry.artistName,
+    artistId: entry.artistId,
+    releaseDate: entry.releaseDate || null,
+    externalUrl: entry.url || "",
+    genres,
+  };
+
+  if (type === "song") {
+    return createHomeItem(
+      entry.id,
+      entry.name,
+      "song",
+      imageUrl,
+      FALLBACK_ALBUM_IMAGE,
+      { ...commonDetails, trackId: entry.id },
+    );
+  }
+
+  return createHomeItem(
+    entry.id,
+    entry.name,
+    "album",
+    imageUrl,
+    FALLBACK_ALBUM_IMAGE,
+    {
+      ...commonDetails,
+      collectionId: entry.id,
+    },
+  );
+}
+
+function getChartArtists(songEntries, albumEntries) {
+  const artists = new Map();
+
+  for (const entries of [songEntries, albumEntries]) {
+    entries.forEach((entry, index) => {
+      if (!entry.artistName) return;
+
+      const key = normalizeArtistName(entry.artistName);
+      const existing = artists.get(key) || {
+        id: entry.artistId || key,
+        name: entry.artistName,
+        artistId: entry.artistId || null,
+        externalUrl: entry.artistUrl || "",
+        chartAppearances: 0,
+        chartPositionScore: 0,
+        primaryGenreName:
+          entry.genres?.find((genre) => genre.name !== "Music")?.name || "",
+      };
+
+      existing.chartAppearances += 1;
+      existing.chartPositionScore += entries.length - index;
+      if (!existing.artistId && entry.artistId) existing.artistId = entry.artistId;
+      if (!existing.externalUrl && entry.artistUrl) {
+        existing.externalUrl = entry.artistUrl;
+      }
+      artists.set(key, existing);
+    });
+  }
+
+  return [...artists.values()]
+    .sort(
+      (left, right) =>
+        right.chartAppearances - left.chartAppearances ||
+        right.chartPositionScore - left.chartPositionScore ||
+        left.name.localeCompare(right.name),
+    )
+    .slice(0, FEATURED_ITEM_COUNT);
+}
+
+async function fetchFeaturedMusicContent() {
+  const [songEntries, albumEntries] = await Promise.all([
+    fetchAppleMusicChart("songs"),
+    fetchAppleMusicChart("albums"),
+  ]);
+  const songs = songEntries
+    .filter((entry) => entry.id && entry.name && entry.artistName)
+    .map((entry) => createFeaturedMusicItem(entry, "song"));
+  const albums = albumEntries
+    .filter((entry) => entry.id && entry.name && entry.artistName)
+    .map((entry) => createFeaturedMusicItem(entry, "album"));
+  const recentCutoff = Date.now() - RECENT_RELEASE_DAYS * 24 * 60 * 60 * 1000;
+  const recentReleases = [...songs, ...albums]
+    .filter((item) => {
+      const releaseTime = Date.parse(item.releaseDate || "");
+      return (
+        Number.isFinite(releaseTime) &&
+        releaseTime >= recentCutoff &&
+        releaseTime <= Date.now()
+      );
+    })
+    .sort(
+      (left, right) =>
+        Date.parse(right.releaseDate) - Date.parse(left.releaseDate),
+    )
+    .slice(0, FEATURED_ITEM_COUNT);
+
+  const artists = await Promise.all(
+    getChartArtists(songEntries, albumEntries).map(async (artist) => {
+      const imageUrl = await resolveArtistImage(artist.name, null, {
+        skipWikipedia: true,
+      });
+      return createHomeItem(
+        artist.id,
+        artist.name,
+        "artist",
+        imageUrl,
+        FALLBACK_ARTIST_IMAGE,
+        {
+          artistId: artist.artistId,
+          primaryGenreName: artist.primaryGenreName,
+          genres: artist.primaryGenreName ? [artist.primaryGenreName] : [],
+          externalUrl: artist.externalUrl,
+        },
+      );
+    }),
+  );
+
+  return {
+    artists,
+    songs: songs.slice(0, FEATURED_ITEM_COUNT),
+    albums: albums.slice(0, FEATURED_ITEM_COUNT),
+    recentReleases,
+  };
+}
+
+async function fetchRawgFeaturedGames(filters, exclusivePlatformIds) {
+  if (!RAWG_API_KEY) {
+    throw new Error("Missing RAWG API key for featured games.");
+  }
+
+  const params = new URLSearchParams({
+    key: RAWG_API_KEY,
+    page_size: String(
+      exclusivePlatformIds
+        ? FEATURED_EXCLUSIVE_GAME_PAGE_SIZE
+        : FEATURED_GAME_PAGE_SIZE,
+    ),
+    esrb_rating: [...FEATURED_GAME_ESRB_RATINGS].join(","),
+    ...filters,
+  });
+  let nextUrl = `https://api.rawg.io/api/games?${params.toString()}`;
+  let pagesFetched = 0;
+  const maxPages = exclusivePlatformIds
+    ? FEATURED_EXCLUSIVE_GAME_MAX_PAGES
+    : 1;
+  const games = [];
+
+  while (
+    nextUrl &&
+    pagesFetched < maxPages &&
+    games.length < FEATURED_ITEM_COUNT
+  ) {
+    const response = await fetch(nextUrl);
+    if (!response.ok) {
+      throw new Error(`RAWG featured games request failed: ${response.status}`);
+    }
+
+    const data = await response.json();
+    if (!Array.isArray(data.results)) {
+      throw new Error("RAWG featured games response did not include results.");
+    }
+
+    games.push(
+      ...data.results
+        .filter(
+          (game) =>
+            game.id &&
+            game.name &&
+            game.slug &&
+            FEATURED_GAME_ESRB_RATINGS.has(game.esrb_rating?.slug) &&
+            !isAdultsOnlyGame(game) &&
+            !hasExplicitAdultContentHints(game) &&
+            (!exclusivePlatformIds ||
+              isGameExclusiveToPlatforms(game, exclusivePlatformIds)),
+        )
+        .map((game) => ({
+          ...game,
+          id: String(game.id),
+          title: game.name,
+          type: "game",
+          imageUrl: game.background_image || FALLBACK_GAME_IMAGE,
+          externalUrl: `https://rawg.io/games/${game.slug}`,
+          releaseDate: game.released || null,
+          rating: game.rating ? `${game.rating}/5` : null,
+          esrbRating: game.esrb_rating?.name || null,
+          genres: game.genres?.map((genre) => genre.slug || genre.name) || [],
+          platforms:
+            game.platforms
+              ?.map((platform) => platform.platform?.name)
+              .filter(Boolean)
+              .join(", ") || null,
+          followers: game.added
+            ? `${Number(game.added).toLocaleString()} players`
+            : null,
+        })),
+    );
+
+    nextUrl =
+      exclusivePlatformIds && typeof data.next === "string" ? data.next : null;
+    pagesFetched += 1;
+  }
+
+  return games.slice(0, FEATURED_ITEM_COUNT);
+}
+
+async function fetchFeaturedGameContent() {
+  const today = new Date();
+  const todayDate = today.toISOString().slice(0, 10);
+  const year = today.getUTCFullYear();
+  const decadeRange = `${FEATURED_GAME_DECADE_START_YEAR}-01-01,${todayDate}`;
+  const [popularByConsole, popularSteam] = await Promise.all([
+    Promise.all(
+      FEATURED_GAME_CONSOLES.map(async ({
+        name,
+        platformIds,
+        allowedPlatformIds,
+      }) => ({
+        platform: name,
+        items: await fetchRawgFeaturedGames({
+          dates: decadeRange,
+          ordering: "-added",
+          platforms: [...new Set(platformIds)].join(","),
+        }, allowedPlatformIds),
+      })),
+    ),
+    fetchRawgFeaturedGames({
+      ordering: "-added",
+      platforms: String(PLATFORM_IDS.pc[0]),
+    }),
+  ]);
+
+  return { year, popularByConsole, popularSteam };
+}
+
+// Load featured feeds independently so one provider outage does not hide the other.
+export async function fetchFeaturedContent() {
+  const [musicResult, gamesResult] = await Promise.allSettled([
+    fetchFeaturedMusicContent(),
+    fetchFeaturedGameContent(),
+  ]);
+
+  return {
+    music: musicResult.status === "fulfilled" ? musicResult.value : null,
+    musicError:
+      musicResult.status === "rejected" ? musicResult.reason : null,
+    games: gamesResult.status === "fulfilled" ? gamesResult.value : null,
+    gamesError:
+      gamesResult.status === "rejected" ? gamesResult.reason : null,
   };
 }
 
