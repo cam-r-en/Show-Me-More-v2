@@ -299,7 +299,7 @@ export default function Form() {
         query,
         none: selectedCheckboxes.genreTitles || [], // Genre tags passed for filtering/API calls
         lengths: selectedCheckboxes.length || [],   // Album length constraints passed for filtering
-        // Pass the game form fields under the names the RAWG results fetcher expects.
+        // Pass the game form fields under the names the game results fetcher expects.
         genres: selectedCheckboxes.favoriteGenres || [],
         platforms: (selectedCheckboxes.preferrableConsole?.length
           ? selectedCheckboxes.preferrableConsole

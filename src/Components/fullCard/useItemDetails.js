@@ -2,7 +2,7 @@ import { useState, useEffect } from "react";
 import {
   fetchGameSeriesResults,
   fetchPopularConsoleExclusives,
-  rawgFetch,
+  igdbFetch,
 } from "../itemResults/games/gameResults.js";
 import { findBookAuthors, bookAuthorsWithImages, fetchBookResults, fetchBookSeriesPreview } from "../itemResults/books/bookResults.js";
 import { findMangaAuthors, fetchMangaAuthorDetails, fetchMangaDetails, fetchMangaSeriesPreview } from "../itemResults/books/mangaResults.js";
@@ -321,16 +321,16 @@ export function useItemDetails(item, retryVersion = 0) {
           }
         }),
       );
-    // Games: load RAWG metadata, series entries, and console exclusives.
+    // Games: load IGDB metadata, series entries, and console exclusives.
     } else if (resolvedType === "game") {
-      const gameSlug = item.slug || itemName.toLowerCase().replace(/[^a-z0-9]+/g, "-");
+      const gameSlug = item.id || item.slug || itemName.toLowerCase().replace(/[^a-z0-9]+/g, "-");
       pendingRequests.push(
-        rawgFetch(`/games/${encodeURIComponent(gameSlug)}`)
+        igdbFetch(`/games/${encodeURIComponent(gameSlug)}`)
           .then((game) => {
             if (!isMounted || !game?.id) return;
             updateExtraDetails({
               tags: (game.tags || []).map((t) => (typeof t === "string" ? t : t.name)),
-              followers: game.added ? `${Number(game.added).toLocaleString()} players` : null,
+              gameGenres: (game.genres || []).map((genre) => genre.name),
               bio: game.description_raw ? game.description_raw.replace(/<a\b[^>]*>(.*?)<\/a>/gi, "").trim() : null,
               developers: game.developers?.map((d) => d.name).join(", ") || null,
               esrbRating: game.esrb_rating?.name || null,
@@ -340,7 +340,7 @@ export function useItemDetails(item, retryVersion = 0) {
           .catch((err) => console.error("Error fetching game info:", err)),
       );
       if (item.id !== undefined && item.id !== null) {
-        // Fetch related entries separately from RAWG's metadata for the selected game.
+        // Fetch related entries separately from IGDB's metadata for the selected game.
         pendingRequests.push(
           fetchGameSeriesResults(item.id, itemName)
             .then((seriesGames) => updateExtraDetails({ seriesGames }))
@@ -961,7 +961,11 @@ export function useItemDetails(item, retryVersion = 0) {
       mangaDetails: currentExtraDetails?.mangaDetails || null,
       bookDetailErrors: currentExtraDetails?.bookDetailErrors || [],
       author: item.author || currentExtraDetails?.bookAuthors?.map((author) => author.name).join(", "),
-      genres: currentExtraDetails?.tags?.length > 0 ? currentExtraDetails.tags : item.genres,
+      genres: item.type === "game" && currentExtraDetails?.gameGenres?.length
+        ? currentExtraDetails.gameGenres
+        : item.type !== "game" && currentExtraDetails?.tags?.length > 0
+          ? currentExtraDetails.tags
+          : item.genres,
       tags: currentExtraDetails?.tags?.length > 0 ? currentExtraDetails.tags : item.tags,
       followers: currentExtraDetails?.followers || item.followers,
       metricsCount: currentExtraDetails?.metricsCount || item.metricsCount,

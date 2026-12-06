@@ -33,14 +33,13 @@ _2. Spotify_
   - Optional fallback for artist images
   - The browser-based client-credentials flow needs a secure backend or Authorization Code with PKCE before public deployment
 
-_3. RAWG_
-  - The foundation for all gaming content discovered on the site
-  - Grabs all appropriate details including:
-      - Names/Titles
-      - Genres
-      - Release Years
-      - Overviews
-      - etc.
+_3. IGDB_
+  - Provides game names, covers, genres, platforms, release dates, descriptions, companies, and ESRB ratings when available.
+  - Similar-title results use IGDB's related games; series use IGDB collections. Catalog coverage and relationships can be incomplete.
+  - Featured games are ranked by IGDB rating counts, not RAWG popularity or Steam ownership. PC results are not limited to Steam.
+  - Platform exclusivity is based on the platforms listed in IGDB and may be inaccurate when its data is incomplete.
+  - Home-page game genre cards use original descriptions when a catalog description is unavailable.
+  - Console-family cards use original overviews and, when available, identify IGDB descriptions of the representative console model.
 
 _4. Open Library_
   - Provides standard book and comic/graphic novel searches and cover images without an API key.
@@ -92,9 +91,42 @@ The site deploys to GitHub Pages when changes are pushed to `main` using
 `.github/workflows/deploy.yml`. In the repository settings, select **Settings >
 Pages > Build and deployment > GitHub Actions** as the Pages source.
 
-Add the repository Actions variable `VITE_RAWG_API_KEY` to configure the
-games feature in the Pages build. Music search uses public iTunes and Wikipedia
-endpoints and does not require a Last.fm API key.
+### Game service setup
+
+The site uses a separate Cloudflare Worker for IGDB because GitHub Pages cannot
+protect the Twitch client secret. IGDB is free for non-commercial use under its
+[terms](https://api-docs.igdb.com/). Its documented limit is four requests per
+second; the Worker queues shared requests, but visitors may still encounter
+rate limits or Cloudflare plan limits. The Worker is a public endpoint, so monitor
+its usage and Cloudflare billing and consider additional abuse controls.
+
+From the project directory in a PowerShell terminal:
+
+1. Run `npm install` and `npx.cmd wrangler login`. Sign in to your Cloudflare
+   account in the browser.
+2. Run `npx.cmd wrangler deploy --config worker\wrangler.jsonc`. Copy the
+   `https://...workers.dev` URL shown after deployment. The game service won't
+   work until the next step is complete.
+3. Run `npx.cmd wrangler secret put IGDB_CLIENT_ID --config worker\wrangler.jsonc`
+   and enter your Twitch application client ID when prompted. Then run
+   `npx.cmd wrangler secret put IGDB_CLIENT_SECRET --config worker\wrangler.jsonc`
+   and enter the matching client secret. Never put the secret in a `VITE_`
+   variable or commit it.
+4. Add `VITE_IGDB_WORKER_URL=https://...workers.dev` to the project's local
+   `.env` using your actual Worker URL, then restart `npm run dev`. The old
+   `VITE_IGDB_CLIENT_ID` setting is not used by the frontend. The client secret
+   in the root `.env` is not used by the deployed Worker and can be removed
+   after adding it to Cloudflare.
+5. In GitHub, add the repository **Actions variable** `VITE_IGDB_WORKER_URL`
+   with the same Worker URL, then push or manually run the Pages deployment.
+   Do not add the Twitch secret as an Actions variable.
+
+For local Worker development, put `IGDB_CLIENT_ID` and `IGDB_CLIENT_SECRET` in
+the git-ignored `worker\.dev.vars`, and run
+`npx.cmd wrangler dev --config worker\wrangler.jsonc`. Set the frontend's
+`VITE_IGDB_WORKER_URL` to the local Worker URL instead. These files contain
+credentials and should not be shared. Music search uses public iTunes and
+Wikipedia endpoints and does not require a Last.fm API key.
 
 Successful catalog responses for music, games, and books are cached in each
 browser's local storage for up to 24 hours. Search terms and results are stored
@@ -102,8 +134,8 @@ on the device; clearing site data removes them. Failed or invalid responses and
 authentication tokens are not cached. Storage is bounded, so older entries may
 be evicted sooner; unavailable or full storage can also cause requests to repeat.
 First-time requests, changing searches, images, and uncached responses can still
-contact providers. Each visitor has a separate cache; sharing one across visitors
-would require a backend, since GitHub Pages only serves static files.
+contact providers. Each visitor has a separate browser cache; successful game
+responses are also cached by the Worker at Cloudflare's edge.
 
 GitHub Pages serves static files and cannot protect the Spotify client secret.
 The Spotify client-credentials flow currently used by the app needs a secure

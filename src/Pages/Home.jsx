@@ -365,12 +365,12 @@ const getHomeSearchState = (item, mainCategory, subcategory) => {
 
   if (mainCategory === "games") {
     if (subcategory === "popular") {
-      // Popular game cards become a Similar Title search for that selected RAWG game.
+      // Preserve the selected catalog identity when looking for similar games.
       return {
         category: "Games",
         subcategory: "titles",
         subfield: "Similar Title",
-        query: [name],
+        query: [item],
         genres: [],
         platforms: [],
       };
@@ -424,14 +424,8 @@ const getHomeItemUrl = (item, mainCategory, subcategory) => {
   if (item.externalUrl || item.url) return item.externalUrl || item.url;
   if (mainCategory !== "games" || !item.slug) return null;
 
-  const rawgCollection = {
-    genres: "genres",
-    popular: "games",
-    consoles: "platforms",
-  }[subcategory];
-
-  return rawgCollection
-    ? `https://rawg.io/${rawgCollection}/${encodeURIComponent(item.slug)}`
+  return subcategory === "popular"
+    ? `https://www.igdb.com/games/${encodeURIComponent(item.slug)}`
     : null;
 };
 
@@ -600,9 +594,9 @@ function FeaturedCategoryBlock({
           items,
         })),
         {
-          title: "Most Popular Steam Games",
+          title: "Most Popular PC Games",
           description:
-            "Most-added Steam games across all release years; titles may also appear on consoles.",
+            "PC games with the most IGDB ratings; titles may also appear on consoles.",
           items: content?.popularSteam || [],
         },
       ];
@@ -632,7 +626,7 @@ function FeaturedCategoryBlock({
           <p className="featuredDescription">
             {isMusic
               ? "Current US iTunes Store charts, with artists ranked by chart appearances."
-              : "RAWG popularity for 2020s console exclusives and Steam games from all years."}
+              : "IGDB rating counts for 2020s console exclusives and PC games from all years."}
           </p>
         </div>
 
@@ -742,7 +736,7 @@ function CategoryBlock({ mainCategory, subcategories, customImages, isLoading, e
   const categoryDescription =
     mainCategory.toLowerCase() === "music"
       ? "Find artists, albums, and genres worth getting lost in. (Sourced from Apple Music)"
-      : "Explore game worlds, genres, and console exclusives. (Sourced from RAWG)";
+      : "Explore game worlds, genres, and console exclusives. (Sourced from IGDB)";
 
   // Handler to cycle to the next subcategory tab with a right slide direction
   const handleNext = () => {

@@ -6,8 +6,10 @@ import {
   FALLBACK_GAME_IMAGE,
   hasExplicitAdultContentHints,
   isAdultsOnlyGame,
-  rawgFetch,
+  igdbFetch,
 } from "./itemResults/games/gameResults.js";
+import { getGameGenreDescription } from "./itemResults/games/gameGenreDescriptions.js";
+import { getConsoleDescription } from "./itemResults/games/consoleDescriptions.js";
 import {
   fetchDeezerArtistImage,
   fetchWikipediaArtistSummary,
@@ -17,7 +19,6 @@ import {
 } from "./fullCard/music/mediaAPI.js";
 import { cachedPublicResponse } from "./catalogCache.js";
 
-const RAWG_API_KEY = import.meta.env.VITE_RAWG_API_KEY;
 const SPOTIFY_CLIENT_ID = import.meta.env.VITE_SPOTIFY_CLIENT_ID;
 const SPOTIFY_CLIENT_SECRET = import.meta.env.VITE_SPOTIFY_CLIENT_SECRET;
 const FEATURED_ITEM_COUNT = 8;
@@ -33,14 +34,14 @@ const FEATURED_GAME_ESRB_RATINGS = new Set([
   "mature",
 ]);
 const FEATURED_GAME_DECADE_START_YEAR = 2020;
-// Home game data is cached per browser to avoid repeating RAWG requests on refresh.
-const HOME_GAME_CACHE_PREFIX = "smm:home-games:v1:";
+// Home game data is cached per browser to avoid repeating IGDB requests on refresh.
+const HOME_GAME_CACHE_PREFIX = "smm:home-games:igdb:v1:";
 const HOME_GAME_CACHE_TTL_MS = 24 * 60 * 60 * 1000;
 let homeGameCacheWarningShown = false;
 
 function warnHomeGameCache(error) {
   if (!homeGameCacheWarningShown) {
-    console.warn("Home game cache is unavailable; RAWG requests may be repeated:", error);
+    console.warn("Home game cache is unavailable; IGDB requests may be repeated:", error);
     homeGameCacheWarningShown = true;
   }
 }
@@ -81,7 +82,7 @@ async function cachedHomeGameContent(key, isValid, load, signal) {
   if (cached !== null) return cached;
   const value = await load();
   if (signal?.aborted) throw new DOMException("Request cancelled.", "AbortError");
-  if (!isValid(value)) throw new Error("RAWG returned invalid home game content.");
+  if (!isValid(value)) throw new Error("IGDB returned invalid home game content.");
   writeHomeGameCache(key, value);
   return value;
 }
@@ -99,8 +100,8 @@ const FEATURED_GAME_CONSOLES = [
   },
   {
     name: "Nintendo Switch",
-    platformIds: [7],
-    allowedPlatformIds: [7, ...PLATFORM_IDS.pc],
+    platformIds: [130],
+    allowedPlatformIds: [130, ...PLATFORM_IDS.pc],
   },
 ];
 const publicAssetUrl = (path) =>
@@ -578,14 +579,9 @@ export async function fetchFeaturedMusicContent() {
   };
 }
 
-// Featured games scan RAWG pages and retain eligible platform-exclusive titles.
-async function fetchRawgFeaturedGames(filters, exclusivePlatformIds, signal) {
-  if (!RAWG_API_KEY) {
-    throw new Error("Missing RAWG API key for featured games.");
-  }
-
+// Featured games scan IGDB pages and retain eligible platform-exclusive titles.
+async function fetchIgdbFeaturedGames(filters, exclusivePlatformIds, signal) {
   const params = new URLSearchParams({
-    key: RAWG_API_KEY,
     page_size: String(
       exclusivePlatformIds
         ? FEATURED_EXCLUSIVE_GAME_PAGE_SIZE
@@ -607,10 +603,9 @@ async function fetchRawgFeaturedGames(filters, exclusivePlatformIds, signal) {
     games.length < FEATURED_ITEM_COUNT
   ) {
     const requestParams = Object.fromEntries(nextParams);
-    delete requestParams.key;
-    const data = await rawgFetch("/games", requestParams, signal);
+    const data = await igdbFetch("/games", requestParams, signal);
     if (!Array.isArray(data.results)) {
-      throw new Error("RAWG featured games response did not include results.");
+      throw new Error("IGDB featured games response did not include results.");
     }
 
     games.push(
@@ -632,26 +627,25 @@ async function fetchRawgFeaturedGames(filters, exclusivePlatformIds, signal) {
           title: game.name,
           type: "game",
           imageUrl: game.background_image || FALLBACK_GAME_IMAGE,
-          externalUrl: `https://rawg.io/games/${game.slug}`,
+          externalUrl: game.url || `https://www.igdb.com/games/${game.slug}`,
           releaseDate: game.released || null,
           rating: game.rating ? `${game.rating}/5` : null,
           esrbRating: game.esrb_rating?.name || null,
           genres: game.genres?.map((genre) => genre.slug || genre.name) || [],
+          developers: game.developers?.map((developer) => developer.name).join(", ") || null,
           platforms:
             game.platforms
               ?.map((platform) => platform.platform?.name)
               .filter(Boolean)
               .join(", ") || null,
-          followers: game.added
-            ? `${Number(game.added).toLocaleString()} players`
-            : null,
+          ratingCount: game.rating_count || 0,
         })),
     );
 
     if (exclusivePlatformIds && typeof data.next === "string") {
       const next = new URL(data.next);
-      if (next.origin !== "https://api.rawg.io" || next.pathname !== "/api/games") {
-        throw new Error("RAWG returned an invalid featured games page.");
+      if (next.origin !== new URL(import.meta.env.VITE_IGDB_WORKER_URL).origin || next.pathname !== "/games") {
+        throw new Error("IGDB returned an invalid featured games page.");
       }
       nextParams = next.searchParams;
     } else {
@@ -684,7 +678,7 @@ export async function fetchFeaturedGameContent(signal) {
           items: await cachedHomeGameContent(
             `featured:${name}`,
             Array.isArray,
-            () => fetchRawgFeaturedGames({
+            () => fetchIgdbFeaturedGames({
               dates: decadeRange,
               ordering: "-added",
               platforms: [...new Set(platformIds)].join(","),
@@ -696,7 +690,7 @@ export async function fetchFeaturedGameContent(signal) {
       cachedHomeGameContent(
         "featured:Steam",
         Array.isArray,
-        () => fetchRawgFeaturedGames({
+        () => fetchIgdbFeaturedGames({
           ordering: "-added",
           platforms: String(PLATFORM_IDS.pc[0]),
         }, undefined, controller.signal),
@@ -935,18 +929,18 @@ export async function fetchHomeGameContent(signal) {
     "fighting", "racing", "casual", "indie", "sports",
   ];
   const chosenGames = [
-    "grand-theft-auto-v", "call-of-duty", "the-last-of-us", "minecraft",
+    "grand-theft-auto-v", "call-of-duty", "the-last-of-us", "minecraft--1",
     "marvels-spider-man", "super-mario-odyssey", "resident-evil-4",
     "borderlands-2", "the-legend-of-zelda-breath-of-the-wild", "fortnite",
   ];
-  const chosenConsoleIds = [4, 18, 1, 7, 3];
+  const chosenConsoleIds = [6, 48, 49, 130, 39];
   const chosenConsoleNames = ["Steam", "Playstation", "Xbox", "Nintendo", "Mobile"];
 
   const fetchHomeGameItem = async (path) => {
     return cachedHomeGameContent(
       `item:${path}`,
       (item) => item && typeof item.name === "string" && !!item.name.trim(),
-      () => rawgFetch(path, {}, signal),
+      () => igdbFetch(path, {}, signal),
       signal,
     );
   };
@@ -962,7 +956,7 @@ export async function fetchHomeGameContent(signal) {
   const sectionError = (results) => {
     const failed = results.filter((result) => result.status === "rejected");
     if (failed.length) {
-      console.warn("Some RAWG home content could not be loaded:", failed[0].reason);
+      console.warn("Some IGDB home content could not be loaded:", failed[0].reason);
       return failed[0].reason;
     }
     return null;
@@ -983,6 +977,7 @@ export async function fetchHomeGameContent(signal) {
       ...genre,
       type: "game-genre",
       name: formattedName,
+      description: getGameGenreDescription(genre),
       image_background:
         customImg || genre.image_background || FALLBACK_ALBUM_IMAGE,
       imageUrl: customImg || genre.image_background || FALLBACK_ALBUM_IMAGE,
@@ -1003,13 +998,8 @@ export async function fetchHomeGameContent(signal) {
 
     const rawDesc = game.description_raw || game.description || "";
 
-    // RAWG descriptions can append translated copies; keep the English portion for the modal.
-    const englishDesc = rawDesc.split(
-      /(?:Español|Spanish|Versión en español|Traducción)[:\s*-]+/i,
-    )[0];
-
-    const cleanBio = englishDesc
-      ? englishDesc.replace(/<a\b[^>]*>(.*?)<\/a>/gi, "").trim()
+    const cleanBio = rawDesc
+      ? rawDesc.replace(/<a\b[^>]*>(.*?)<\/a>/gi, "").trim()
       : null;
 
     return {
@@ -1035,17 +1025,15 @@ export async function fetchHomeGameContent(signal) {
     const consoleName = chosenConsoleNames[idx];
     const family = consoleName === "Steam" ? "pc" : consoleName.toLowerCase();
     const customImg = getCustomImage(consoleName, "globals");
+    const description = getConsoleDescription(consoleName, console);
 
     return [{
       ...console,
       type: "console",
       name: consoleName,
       platformIds: PLATFORM_IDS[family] || [console.id],
-      // Mobile is a family spanning phone platforms, not the representative iOS record.
-      description:
-        consoleName === "Mobile"
-          ? "Games available on iOS, Android, or both."
-          : console.description,
+      description,
+      summary: description,
       image_background:
         customImg || console.image_background || FALLBACK_ALBUM_IMAGE,
       imageUrl: customImg || console.image_background || FALLBACK_ALBUM_IMAGE,

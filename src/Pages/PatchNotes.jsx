@@ -24,6 +24,7 @@ const patchNoteSections = [
   {
     title: "Music Discovery",
     updates: [
+      "Artists whose names contain a comma, like Tyler, The Creator, now appear as one card instead of being split in two.",
       "Music cards are still not perfect: some artists may be missing a photo, biography, tracks, or albums, especially when many artists share a name.",
       "Artist identities are now confirmed through Apple Music, Wikidata, and Wikipedia, and shared tracks help identify featured artists. Details are shown only when they can be confirmed.",
       "Artists that can't be confirmed stay visible without borrowed details, and releases load by Apple Music artist with status messages and a retry option.",
@@ -43,17 +44,20 @@ const patchNoteSections = [
   {
     title: "Game Discovery",
     updates: [
-      "Game errors explain when RAWG may be unavailable or limiting requests and suggest checking back later.",
-      "Home-page game content is saved in your browser for a day, making refreshes easier on RAWG.",
-      "Home-page game requests are paced with game searches, and failed or partially loaded sections show an explanation and retry option.",
-      "Game searches now space out RAWG requests and stop pending work when you leave or a search fails.",
+      "Game discovery now uses IGDB instead of RAWG for searches, game details, covers, and home-page content.",
+      "Game genre cards now include descriptions, and console cards include family overviews and available IGDB descriptions for specific models.",
+      "Similar-title searches use IGDB's related games, while series searches use its collections; available matches depend on catalog coverage.",
+      "Featured games are ranked by IGDB rating counts. The PC list is not limited to Steam, and console exclusivity depends on IGDB's platform information.",
+      "Game requests are cached and paced through a secure service, and errors explain when the service is unavailable or limiting requests.",
+      "Failed or partially loaded home sections show an explanation and retry option, and pending searches stop when you leave or a search fails.",
       "Game results show the filters you selected, and filter checkboxes are more reliable on mobile.",
-      "Added featured console and Steam game lists to the home page.",
+      "The home page features console and PC game lists.",
     ],
   },
   {
     title: "Interface & Usability",
     updates: [
+      "The site icon now appears on every page, including the home page on mobile Safari, and its background is transparent instead of white. You may need to refresh or re-add a home-screen shortcut to see it.",
       "Music, game, and book catalog results are saved in your browser for up to a day, helping reduce repeated requests. Clearing site data removes saved searches and results.",
       "Closing a full card keeps your place on the page without scrolling back from the top.",
       "Search and page errors identify the affected area when possible and suggest other sections, including books, to try.",
@@ -114,10 +118,7 @@ export default function PatchNotes() {
       <div className="patchNotesContent">
         <section className="patchNotesSection patchNotesPause">
           <h2>Updates Paused</h2>
-          <p>
-            Updates will pause until Game content becomes available again. Game
-            features will return with time.
-          </p>
+          <p> Gonna come back to this whenever I can. </p>
         </section>
 
         {patchNoteSections.map((section) => (

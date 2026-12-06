@@ -1,4 +1,7 @@
 import { FALLBACK_GAME_IMAGE } from "../itemResults/games/gameResults.js";
+import { splitArtistCredits } from "./artistCredits.js";
+
+export { splitArtistCredits } from "./artistCredits.js";
 
 const FALLBACK_ALBUM_IMAGE = `${import.meta.env.BASE_URL}imgs/Default%20%5BAlbums%5D.png`;
 const FALLBACK_ARTIST_IMAGE = `${import.meta.env.BASE_URL}imgs/Default%20%5BArtists%5D.png`;
@@ -54,13 +57,6 @@ export const isNonStandardAlbumTitle = (title) => {
     isAlternateEdition
   );
 };
-
-// Normalize provider-formatted collaborations into names for credit matching.
-export const splitArtistCredits = (artistCredit) =>
-  String(artistCredit || "")
-    .split(/,\s*|\s*&\s*|\s+\band\b\s+|\s*\/\s*/i)
-    .map((artistName) => artistName.trim())
-    .filter(Boolean);
 
 // Separate a track title from any featured-artist text embedded in the title.
 export const parseTrackCredits = (trackName) => {
@@ -294,7 +290,7 @@ export const getItemDetails = (item) => {
     addDetail("Labels", formatCreditNames(item.labels));
   }
 
-  // Game detail cards expose their available RAWG platforms as one readable field.
+  // Game detail cards expose their available platforms as one readable field.
   if (item.type === "game" && item.platforms) {
     addDetail("Platforms", item.platforms);
   }
@@ -345,6 +341,7 @@ export const getItemDetails = (item) => {
   if (
     item.type !== "artist" &&
     item.type !== "book-author" &&
+    item.type !== "game" &&
     item.subtitle &&
     !item.matchScore &&
     !seenLabels.has("creator") &&

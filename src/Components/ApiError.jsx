@@ -32,7 +32,7 @@ function getErrorDetails(error) {
     ["itunes", "iTunes"],
     ["apple", "Apple Music"],
     ["spotify", "Spotify"],
-    ["rawg", "RAWG"],
+    ["igdb", "IGDB"],
     ["wikipedia", "Wikipedia"],
     ["musicbrainz", "MusicBrainz"],
     ["deezer", "Deezer"],
@@ -50,20 +50,20 @@ function getErrorDetails(error) {
     };
   }
 
-  if (normalized.includes("missing rawg api key")) {
+  if (normalized.includes("missing igdb worker url")) {
     return {
       provider,
       title: "Game search is not configured",
-      description: "The RAWG service key is missing.",
+      description: "The IGDB game service is not configured.",
       resolution: "The site administrator needs to configure the game service.",
     };
   }
 
-  if (normalized.includes("rawg could not find these developers")) {
+  if (normalized.includes("igdb could not find these developers")) {
     return {
       provider,
       title: "Some selected developers could not be found",
-      description: "RAWG could not match one or more selected developers or publishers.",
+      description: "IGDB could not match one or more selected developers or publishers.",
       resolution: "Go back and try different developer or publisher filters.",
     };
   }
@@ -79,14 +79,14 @@ function getErrorDetails(error) {
     };
   }
 
-  if (provider === "RAWG" && status === 429) {
+  if (provider === "IGDB" && status === 429) {
     return {
       provider,
       title: "Game content is temporarily unavailable",
       description:
-        "RAWG is limiting requests. Its request allowance may have been used up.",
+        "IGDB is limiting requests or the game service is busy.",
       resolution:
-        "Please check back later; game content may return when the limit resets. Avoid repeated refreshes or retries in the meantime.",
+        "Please wait a moment before retrying. Avoid repeated refreshes.",
     };
   }
 
@@ -112,7 +112,7 @@ function getErrorDetails(error) {
 
   if (
     status === 401 ||
-    (status === 403 && ["Spotify", "RAWG"].includes(provider))
+    (status === 403 && ["Spotify", "IGDB"].includes(provider))
   ) {
     return {
       provider,
@@ -131,14 +131,14 @@ function getErrorDetails(error) {
     normalized.includes("timed out") ||
     normalized.includes("timeout")
   ) {
-    if (provider === "RAWG") {
+    if (provider === "IGDB") {
       return {
         provider,
         title: "Game content is temporarily unavailable",
         description:
-          "The site couldn't connect to RAWG. Its request allowance may have been used up, the service may be down, or a connection or browser extension may be blocking the request.",
+          "The site couldn't connect to the IGDB game service. The service may be down, or a connection or browser extension may be blocking the request.",
         resolution:
-          "Please check back later. If the request limit has been reached, game content may return when it resets. Avoid repeated refreshes or retries in the meantime.",
+          "Please check your connection and try again later.",
       };
     }
     return {

@@ -5,38 +5,14 @@ import {
 import { createRequestQueue, fetchWithTimeout } from "../../requestQueue.js";
 import { cachedCatalogValue } from "../../catalogCache.js";
 
-// Reuse the local placeholder when RAWG has no background artwork for a game.
+// Reuse the local placeholder when IGDB has no background artwork for a game.
 export const FALLBACK_GAME_IMAGE = `${import.meta.env.BASE_URL}imgs/Default%20%5BGames%5D.png`;
 
-const RAWG_API_KEY = import.meta.env.VITE_RAWG_API_KEY;
+const IGDB_WORKER_URL = import.meta.env.VITE_IGDB_WORKER_URL;
 const PAGE_SIZE = 30;
-const queueRawgRequest = createRequestQueue({ maxConcurrent: 2, intervalMs: 250 });
-let rawgUnavailableUntil = 0;
-// Less common tags receive greater weight when building a Similar Title profile.
-const SIMILARITY_TAG_WEIGHT_BASE = 200000;
-// These very common labels describe broad gameplay or Steam features, not a game's identity.
-const NON_DESCRIPTIVE_TAGS = new Set([
-  "3d",
-  "controller",
-  "controller-support",
-  "full-controller-support",
-  "great-soundtrack",
-  "multiplayer",
-  "online",
-  "open-world",
-  "atmospheric",
-  "action",
-  "adventure",
-  "casual",
-  "overlay",
-  "singleplayer",
-  "steam-achievements",
-  "steam-cloud",
-  "steam-leaderboards",
-  "steam-trading-cards",
-  "vr-mod",
-]);
-// RAWG often omits age ratings, so explicit-content title/tag hints supplement the rating check.
+const queueIgdbRequest = createRequestQueue({ maxConcurrent: 2, intervalMs: 250 });
+let igdbUnavailableUntil = 0;
+// IGDB often omits age ratings, so explicit-content title/tag hints supplement the rating check.
 const ADULT_CONTENT_TAGS = new Set([
   "adult",
   "adultonly",
@@ -56,15 +32,15 @@ const ADULT_CONTENT_TAGS = new Set([
 const EXPLICIT_ADULT_TITLE_PATTERN =
   /\b(?:hentai|porn(?:ography|ographic)?|erotic|erotica|nsfw|nudity|sexual(?:\s+content|\s+themes)?|adult\s+(?:only|game|content))\b/i;
 
-// RAWG filters use slugs and numeric platform IDs instead of the form labels.
+// IGDB filters use slugs and numeric platform IDs instead of the form labels.
 const GENRE_SLUGS = {
   rpg: "role-playing-games-rpg",
 };
 
-const RAWG_PAGE_SIZE = 40;
-// Keep console-exclusive discovery responsive by limiting how many popular RAWG pages we scan.
+const IGDB_PAGE_SIZE = 40;
+// Keep console-exclusive discovery responsive by limiting how many popular IGDB pages we scan.
 const MAX_EXCLUSIVE_SCAN_PAGES = 20;
-// Ignore sequel numbers and generic title words when checking whether RAWG series results fit.
+// Ignore sequel numbers and generic title words when checking whether IGDB series results fit.
 const SERIES_TITLE_STOP_WORDS = new Set([
   "a",
   "an",
@@ -99,7 +75,7 @@ const ROMAN_NUMERALS = new Set([
   "x",
 ]);
 
-// Convert the age-rating labels shown in the form to RAWG's ESRB slugs.
+// Convert the age-rating labels shown in the form to IGDB's ESRB slugs.
 const ESRB_SLUGS = {
   "e everyone": "everyone",
   "e10 everyone 10": "everyone-10-plus",
@@ -111,7 +87,7 @@ const DEVELOPER_ALIASES = {
   ea: "Electronic Arts",
 };
 
-// "Any" is a form choice, not a filter RAWG should receive.
+// "Any" is a form choice, not a filter IGDB should receive.
 function isSelected(value) {
   return value && String(value).toLowerCase() !== "any";
 }
@@ -196,7 +172,7 @@ function getSeriesTitleTokens(title) {
   );
 }
 
-// Require a meaningful title overlap so broad RAWG series endpoints do not mix franchises.
+// Require a meaningful title overlap so broad IGDB series endpoints do not mix franchises.
 function isLikelySameGameSeries(baseTitleTokens, candidateTitle) {
   const candidateTokens = getSeriesTitleTokens(candidateTitle);
   if (!baseTitleTokens.length || !candidateTokens.length) return false;
@@ -216,7 +192,7 @@ function isLikelySameGameSeries(baseTitleTokens, candidateTitle) {
   );
 }
 
-// RAWG exposes this rating in a nested object, while formatted items use a flat field.
+// IGDB exposes this rating in a nested object, while formatted items use a flat field.
 export function isAdultsOnlyGame(game) {
   const esrbName =
     game.esrb_rating?.slug ||
@@ -226,7 +202,7 @@ export function isAdultsOnlyGame(game) {
   return normalizeForComparison(esrbName).includes("adultsonly");
 }
 
-// RAWG often has no ESRB rating for explicit games, so also check titles and content tags.
+// IGDB often has no ESRB rating for explicit games, so also check titles and content tags.
 export function hasExplicitAdultContentHints(game) {
   if (EXPLICIT_ADULT_TITLE_PATTERN.test(game.name || "")) return true;
   return (game.tags || []).some((tag) => {
@@ -240,13 +216,13 @@ export function hasExplicitAdultContentHints(game) {
   });
 }
 
-// Most form genre names already match RAWG slugs; RPG is the exception.
+// Most form genre names already match IGDB slugs; RPG is the exception.
 function toSlug(value) {
   const normalized = value.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
   return GENRE_SLUGS[normalized] || normalized;
 }
 
-// Keep RAWG results in the shared item shape used by cards and the detail modal.
+// Keep IGDB results in the shared item shape used by cards and the detail modal.
 function formatGame(game) {
   return {
     id: String(game.id),
@@ -254,22 +230,22 @@ function formatGame(game) {
     slug: game.slug,
     title: game.name,
     name: game.name,
-    subtitle: game.metacritic ? `Metacritic: ${game.metacritic}` : "No Rating",
+    subtitle: game.rating ? `IGDB rating: ${game.rating}/5` : "No Rating",
     genres: game.genres?.map((genre) => genre.name) || [],
     platforms: game.platforms?.map((platform) => platform.platform.name).join(", ") || null,
     imageUrl: game.background_image || FALLBACK_GAME_IMAGE,
-    externalUrl: `https://rawg.io/games/${game.slug}`,
+    externalUrl: game.url || `https://www.igdb.com/games/${game.slug}`,
     released: game.released || null,
     rating: game.rating ? `${game.rating}/5` : null,
     esrbRating: game.esrb_rating?.name || null,
     developers: game.developers?.map((developer) => developer.name).join(", ") || null,
-    followers: game.added ? `${Number(game.added).toLocaleString()} players` : null,
+    ratingCount: game.rating_count || 0,
   };
 }
 
 export async function fetchGameSuggestions(query) {
-  // Use RAWG for suggestions, but only keep names that actually contain the typed text.
-  const data = await rawgFetch("/games", { search: query, page_size: 40 });
+  // Use IGDB for suggestions, but only keep names that actually contain the typed text.
+  const data = await igdbFetch("/games", { search: query, page_size: 40 });
   const normalizedQuery = normalizeForComparison(query);
   return (data.results || [])
     .filter((game) =>
@@ -279,13 +255,20 @@ export async function fetchGameSuggestions(query) {
     .map(formatGame);
 }
 
-// Centralize API-key validation, query-string construction, and HTTP errors.
-export async function rawgFetch(path, params = {}, signal) {
-  if (!RAWG_API_KEY) {
-    throw new Error("Missing RAWG API key.");
+function isValidIgdbResponse(path, data) {
+  if (!data || typeof data !== "object" || Array.isArray(data) || data.error) return false;
+  return path === "/games" || path === "/developers" || path === "/publishers" || path.endsWith("/game-series")
+    ? Array.isArray(data.results)
+    : typeof data.name === "string";
+}
+
+// Centralize Worker configuration, query-string construction, and HTTP errors.
+export async function igdbFetch(path, params = {}, signal) {
+  if (!IGDB_WORKER_URL) {
+    throw new Error("Missing IGDB Worker URL.");
   }
 
-  const searchParams = new URLSearchParams({ key: RAWG_API_KEY });
+  const searchParams = new URLSearchParams();
   Object.entries(params).forEach(([name, value]) => {
     if (value !== undefined && value !== null && value !== "") {
       searchParams.set(name, String(value));
@@ -293,21 +276,20 @@ export async function rawgFetch(path, params = {}, signal) {
   });
 
   const cacheParams = new URLSearchParams(searchParams);
-  cacheParams.delete("key");
   cacheParams.sort();
-  return cachedCatalogValue(`rawg:${path}?${cacheParams}`, () => queueRawgRequest(async () => {
-    if (Date.now() < rawgUnavailableUntil) {
-      throw new Error("RAWG API error: 429. Please wait before trying again.");
+  return cachedCatalogValue(`igdb:${path}?${cacheParams}`, () => queueIgdbRequest(async () => {
+    if (Date.now() < igdbUnavailableUntil) {
+      throw new Error("IGDB API error: 429. Please wait before trying again.");
     }
     let response;
     try {
-      response = await fetchWithTimeout(`https://api.rawg.io/api${path}?${searchParams}`, {
+      response = await fetchWithTimeout(`${IGDB_WORKER_URL.replace(/\/+$/, "")}${path}?${searchParams}`, {
         signal,
       });
     } catch (error) {
       if (signal?.aborted) throw error;
-      console.warn("RAWG network request failed:", error);
-      throw new Error(`RAWG network error: ${error.message}`);
+      console.warn("IGDB network request failed:", error);
+      throw new Error(`IGDB network error: ${error.message}`);
     }
     if (response.status === 429) {
       const retryAfter = response.headers?.get("Retry-After");
@@ -315,46 +297,37 @@ export async function rawgFetch(path, params = {}, signal) {
       const retryAt = retryAfter && !Number.isFinite(seconds)
         ? Date.parse(retryAfter)
         : Date.now() + (Number.isFinite(seconds) ? seconds * 1000 : 0);
-      rawgUnavailableUntil = Math.max(Date.now() + 30000, retryAt || 0);
+      igdbUnavailableUntil = Math.max(Date.now() + 30000, retryAt || 0);
     }
     if (response.status === 401) {
       throw new Error(
-        "RAWG returned 401. Check whether RAWG is available; if it is, verify VITE_RAWG_API_KEY in .env.",
+        "IGDB returned 401. The site administrator should check the Worker credentials.",
       );
     }
     if (!response.ok) {
-      throw new Error(`RAWG API error: ${response.status} ${response.statusText}`);
+      throw new Error(`IGDB API error: ${response.status} ${response.statusText}`);
     }
     try {
       const data = await response.json();
-      for (const field of ["next", "previous"]) {
-        if (typeof data?.[field] === "string") {
-          const link = new URL(data[field]);
-          link.searchParams.delete("key");
-          data[field] = link.toString();
-        }
-      }
+      if (!isValidIgdbResponse(path, data)) throw new Error("Invalid IGDB response.");
       return data;
     } catch (error) {
       if (signal?.aborted) throw error;
-      console.warn("RAWG returned an invalid response:", error);
-      throw new Error("RAWG returned an invalid response.");
+      console.warn("IGDB returned an invalid response:", error);
+      throw new Error("IGDB returned an invalid response.");
     }
   }, signal), {
     signal,
-    validate: (data) => data && typeof data === "object" && !Array.isArray(data) &&
-      !data.error && (path === "/games" || path === "/developers" || path === "/publishers" || path.endsWith("/game-series")
-        ? Array.isArray(data.results)
-        : typeof data.name === "string"),
+    validate: (data) => isValidIgdbResponse(path, data),
   });
 }
 
-// A company can be listed as a developer, a publisher, or both in RAWG.
+// A company can be listed as a developer, a publisher, or both in IGDB.
 async function resolveCompanyIds(endpoint, companies, signal) {
   const resolved = await Promise.all(
     companies.map(async (company) => {
       const searchTerm = DEVELOPER_ALIASES[company.toLowerCase()] || company;
-      const data = await rawgFetch(endpoint, {
+      const data = await igdbFetch(endpoint, {
         search: searchTerm,
         page_size: 40,
       }, signal);
@@ -370,7 +343,7 @@ async function resolveCompanyIds(endpoint, companies, signal) {
   return resolved;
 }
 
-// Convert the game-specific selections passed from the form into RAWG filters.
+// Convert the game-specific selections passed from the form into IGDB filters.
 async function getGameFilters(searchData, signal) {
   const genres = searchData.genres || searchData.favoriteGenres || [];
   const platforms = searchData.platforms || searchData.preferrableConsole || [];
@@ -384,7 +357,7 @@ async function getGameFilters(searchData, signal) {
     ageRatings,
   );
 
-  // Expand a family label such as PlayStation into all its RAWG platform IDs.
+  // Expand a family label such as PlayStation into all its IGDB platform IDs.
   const platformQueries = selectedPlatforms.flatMap((platform) => {
     if (typeof platform === "number" || /^\d+$/.test(String(platform))) {
       const numericPlatform = Number(platform);
@@ -426,49 +399,30 @@ async function getGameFilters(searchData, signal) {
     );
   }
 
-  // Search both company roles because RAWG may classify a company differently per title.
-  const [developerMatches, publisherMatches] = await Promise.all([
-    resolveCompanyIds("/developers", selectedDevelopers, signal),
-    resolveCompanyIds("/publishers", selectedDevelopers, signal),
-  ]);
+  // IGDB uses the same company records for developers and publishers.
+  const companyMatches = await resolveCompanyIds("/developers", selectedDevelopers, signal);
   const missing = selectedDevelopers.filter(
-    (company, index) =>
-      !developerMatches[index].ids.length &&
-      !publisherMatches[index].ids.length,
+    (company, index) => !companyMatches[index].ids.length,
   );
   if (missing.length) {
     throw new Error(
-      `RAWG could not find these developers or publishers: ${missing.join(", ")}`,
+      `IGDB could not find these developers or publishers: ${missing.join(", ")}`,
     );
   }
 
-  // Query company roles and genres separately so each selection is an OR match.
+  const companyIds = [...new Set(companyMatches.flatMap((company) => company.ids))];
   const companyQueries = [];
-  const developerIds = [
-    ...new Set(developerMatches.flatMap((company) => company.ids)),
-  ];
-  const publisherIds = [
-    ...new Set(publisherMatches.flatMap((company) => company.ids)),
-  ];
-  if (developerIds.length) {
-    companyQueries.push({
-      ...params,
-      developers: developerIds.join(","),
-    });
-  }
-  if (publisherIds.length) {
-    companyQueries.push({
-      ...params,
-      publishers: publisherIds.join(","),
-    });
+  for (let index = 0; index < companyIds.length; index += 40) {
+    companyQueries.push(companyIds.slice(index, index + 40).join(","));
   }
   const baseQueries = platformQueries.length
     ? platformQueries
     : [{}];
   return baseQueries.flatMap((platformParams) =>
-    companyQueries.flatMap((companyParams) =>
+    companyQueries.flatMap((companyIds) =>
       genreFilters.map((genre) => ({
-        ...companyParams,
+        ...params,
+        developers: companyIds,
         ...platformParams,
         ...(genre ? { genres: genre } : {}),
       })),
@@ -488,36 +442,7 @@ function createGroup(name, games, request, page, hasMore) {
   };
 }
 
-// Score matching informative tags and genres; rarer tags have larger profile weights.
-function getSimilarityScore(game, profile) {
-  const gameTagIds = new Set((game.tags || []).map((tag) => String(tag.id)));
-  const gameGenreIds = new Set((game.genres || []).map((genre) => String(genre.id)));
-  const tagScore = profile.tags.reduce(
-    (score, tag) => score + (gameTagIds.has(String(tag.id)) ? tag.weight : 0),
-    0,
-  );
-  const genreScore = profile.genres.reduce(
-    (score, genreId) =>
-      score +
-      (gameGenreIds.has(String(genreId))
-        ? profile.tags.length
-          ? 0.25
-          : 2
-        : 0),
-    0,
-  );
-  const matchedTagRatio =
-    profile.tags.length
-      ? profile.tags.filter((tag) =>
-          gameTagIds.has(String(tag.id)),
-        ).length / profile.tags.length
-      : 0;
-
-  // Shared descriptive tags dominate; genres are only a weak tie-breaker when tags exist.
-  return tagScore * 4 + matchedTagRatio * 5 + genreScore;
-}
-
-// Fetch every query, merge unique RAWG games, then apply request-specific filters and ranking.
+// Fetch every query, merge unique IGDB games, then apply request-specific filters and ranking.
 async function fetchGamePage(request, page, signal) {
   const queries = request.queries || [request.params];
   // Keep a separate cursor for each tag/genre query; their result sets end on different pages.
@@ -527,7 +452,7 @@ async function fetchGamePage(request, page, signal) {
   const responses = await Promise.all(
     queryStates.map((queryState) =>
       queryState.hasMore
-        ? rawgFetch("/games", {
+        ? igdbFetch("/games", {
             ...queryState.params,
             page: queryState.page,
             page_size: request.pageSize || PAGE_SIZE,
@@ -570,30 +495,11 @@ async function fetchGamePage(request, page, signal) {
   });
 
   let results = [...uniqueGames.values()];
-  if (request.similarity) {
-    // Exclude the source game, then put the closest shared-tag matches first.
-    const informativeTagIds = new Set(
-      (request.similarity.tags || []).map((tag) => String(tag.id)),
-    );
-    // Genre-only overlap is too broad for recommendations such as Minecraft.
-    results = results
-      .filter(
-        (game) =>
-          String(game.id) !== String(request.similarity.gameId) &&
-          (!informativeTagIds.size ||
-            (game.tags || []).some((tag) =>
-              informativeTagIds.has(String(tag.id)),
-            )),
-      )
-      .sort(
-        (a, b) =>
-          getSimilarityScore(b, request.similarity) -
-          getSimilarityScore(a, request.similarity) ||
-          (b.rating || 0) - (a.rating || 0) ||
-          (b.added || 0) - (a.added || 0),
-      );
+  if (request.similarIds) {
+    const positions = new Map(request.similarIds.map((id, index) => [String(id), index]));
+    results.sort((a, b) => positions.get(String(a.id)) - positions.get(String(b.id)));
   } else if (queries.length > 1) {
-    results.sort((a, b) => (b.added || 0) - (a.added || 0));
+    results.sort((a, b) => (b.rating_count || 0) - (a.rating_count || 0));
   }
 
   return {
@@ -717,7 +623,7 @@ async function fetchExclusiveConsoleBatch(
   targetCount = PAGE_SIZE,
   signal,
 ) {
-  // RAWG's platform filter includes multi-platform games, so scan popular pages and
+  // IGDB's platform filter includes multi-platform games, so scan popular pages and
   // keep only titles whose complete platform list belongs to the selected family.
   const results = new Map();
   const selectedEsrbRatings = getRequestedEsrbRatings(request);
@@ -729,10 +635,10 @@ async function fetchExclusiveConsoleBatch(
     pagesScanned < MAX_EXCLUSIVE_SCAN_PAGES &&
     results.size < targetCount
   ) {
-    const data = await rawgFetch("/games", {
+    const data = await igdbFetch("/games", {
       ...request.params,
       page,
-      page_size: RAWG_PAGE_SIZE,
+      page_size: IGDB_PAGE_SIZE,
     }, signal);
 
     for (const game of data.results || []) {
@@ -778,8 +684,8 @@ export async function fetchPopularConsoleExclusives(platformIds) {
 }
 
 export async function fetchGameSeriesResults(gameId, gameName) {
-  // The RAWG series endpoint can include loosely related titles, so validate the name too.
-  const data = await rawgFetch(
+  // The IGDB series endpoint can include loosely related titles, so validate the name too.
+  const data = await igdbFetch(
     `/games/${encodeURIComponent(gameId)}/game-series`,
     { page_size: 40, ordering: "-added" },
   );
@@ -790,12 +696,11 @@ export async function fetchGameSeriesResults(gameId, gameName) {
         String(game.id) !== String(gameId) &&
         isLikelySameGameSeries(gameTitleTokens, game.name),
     )
-    .sort((a, b) => (b.added || 0) - (a.added || 0))
+    .sort((a, b) => (b.rating_count || 0) - (a.rating_count || 0))
     .map(formatGame);
 }
 
-// Find each entered title in RAWG, then rank games with its most informative tags.
-// Similar-title discovery builds a profile from the selected game's metadata.
+// Find each entered title and use IGDB's related-game recommendations.
 async function fetchSimilarTitles(searchData, signal) {
   const titles = (Array.isArray(searchData.query)
     ? searchData.query
@@ -813,11 +718,11 @@ async function fetchSimilarTitles(searchData, signal) {
     titles.map(async (selection) => {
       const title = (selection.name || selection.title).trim();
       let details;
-      // A selected suggestion already has a RAWG ID; free text must be resolved by name.
+      // A selected suggestion already has an IGDB ID; free text must be resolved by name.
       if (selection.type === "game" && selection.id) {
-        details = await rawgFetch(`/games/${encodeURIComponent(selection.id)}`, {}, signal);
+        details = await igdbFetch(`/games/${encodeURIComponent(selection.id)}`, {}, signal);
       } else {
-        const search = await rawgFetch("/games", { search: title, page_size: 10 }, signal);
+        const search = await igdbFetch("/games", { search: title, page_size: 10 }, signal);
         const normalizeTitle = (value) => value.toLowerCase().replace(/[^a-z0-9]/g, "");
         const normalizedTitle = normalizeTitle(title);
         const matchedGame =
@@ -825,70 +730,33 @@ async function fetchSimilarTitles(searchData, signal) {
             (game) => normalizeTitle(game.name) === normalizedTitle,
           ) || search.results?.[0];
         if (!matchedGame) return null;
-        details = await rawgFetch(`/games/${matchedGame.id}`, {}, signal);
+        details = await igdbFetch(`/games/${matchedGame.id}`, {}, signal);
       }
 
-      const tags = (details.tags || [])
-        .filter((tag) => {
-          // RAWG may append numeric suffixes to duplicate slugs; check its display name too.
-          const candidates = [
-            tag.slug?.replace(/-\d+$/, ""),
-            tag.name?.toLowerCase().replace(/\s+/g, "-"),
-          ];
-          return !candidates.some((candidate) =>
-            NON_DESCRIPTIVE_TAGS.has(candidate),
-          );
-        })
-        .map((tag) => ({
-          id: tag.id,
-          name: tag.name,
-          slug: tag.slug,
-          weight: Math.max(
-            0.25,
-            Math.min(
-              2,
-              Math.log10(
-                SIMILARITY_TAG_WEIGHT_BASE / Math.max(tag.games_count || 1, 1),
-              ),
-            ),
-          ),
-        }))
-        .sort((a, b) => b.weight - a.weight);
-      const genres = (details.genres || []).map((genre) => genre.id);
-
-      // Tags give more specific candidates than broad genres, so use genres only as a fallback.
-      const tagQueries = tags
-        .slice(0, 5)
-        .map((tag) => ({
-          tags: String(tag.id),
-          exclude_additions: true,
-          ordering: "-rating",
-        }));
-      const candidateQueries = tagQueries.length
-        ? tagQueries
-        : details.genres.map((genre) => ({
-            genres: genre.slug,
-            exclude_additions: true,
-            ordering: "-rating",
-          }));
+      const similarIds = (details.similar_games || []).filter(
+        (id) => Number.isInteger(id) && String(id) !== String(details.id),
+      );
       const selectedAgeRatings =
         searchData.ageRatings || searchData.ageRating || [];
       const includeAdultOnlyGames = Boolean(searchData.includeAdultOnlyGames);
       const selectedEsrbRatings = getSelectedEsrbRatings(
         selectedAgeRatings,
       );
-      const filteredCandidateQueries = candidateQueries.map((params) => ({
-        ...params,
+      const candidateQueries = similarIds.length ? [{
+        ids: similarIds.join(","),
         ...(selectedEsrbRatings.length
-          ? { esrb_rating: selectedEsrbRatings.join(",") }
+          ? { esrb_rating: [
+              ...selectedEsrbRatings,
+              ...(includeAdultOnlyGames ? ["adults-only"] : []),
+            ].join(",") }
           : {}),
-      }));
+      }] : [];
 
       const request = {
-        queries: filteredCandidateQueries,
+        queries: candidateQueries,
         selectedEsrbRatings,
         pageSize: 20,
-        similarity: { gameId: details.id, tags, genres },
+        similarIds,
         includeAdultOnlyGames,
       };
       if (!candidateQueries.length) {
@@ -951,7 +819,7 @@ export async function fetchGameResults(searchData, { signal } = {}) {
   });
 }
 
-// Fetch the next RAWG page using the request and page saved on the result group.
+// Fetch the next IGDB page using the request and page saved on the result group.
 export async function fetchMoreGameResults(group, { signal } = {}) {
   return withGameSearchSignal(signal, async (searchSignal) => {
     if (group.request.exclusivePlatformIds) {

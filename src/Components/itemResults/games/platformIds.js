@@ -1,15 +1,15 @@
-// RAWG numeric platform IDs grouped under the family names used by the app's forms and home page.
+// IGDB platform IDs grouped under the family names used by the app's forms and home page.
 export const PLATFORM_IDS = {
-  playstation: [187, 18, 16, 15, 27, 19, 17],
-  xbox: [186, 1, 14, 80],
-  nintendo: [7, 8, 9, 10, 11, 13, 83, 24, 26, 43, 49, 79, 105],
-  pc: [4],
-  mobile: [3, 21],
-  ios: [3],
-  android: [21],
+  playstation: [167, 48, 9, 8, 7, 38, 46],
+  xbox: [169, 49, 12, 11],
+  nintendo: [508, 130, 5, 41, 21, 4, 19, 18, 33, 22, 24, 20, 37],
+  pc: [6, 3, 14],
+  mobile: [39, 34],
+  ios: [39],
+  android: [34],
 };
 
-// RAWG's platform filter is inclusive; a true exclusive must list only allowed IDs.
+// The platform filter is inclusive; a true exclusive must list only allowed IDs.
 // Games with missing or malformed platform data fail closed instead of being mislabeled.
 export function isGameExclusiveToPlatforms(game, allowedPlatformIds) {
   const platforms = game.platforms || [];

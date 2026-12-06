@@ -149,7 +149,7 @@ export default function Results() {
         if (controller.signal.aborted) return;
         setResults(data || []);
 
-        // Keep the music offset, while game groups track their RAWG page directly.
+        // Keep the music offset, while game groups track their provider page directly.
         const initialOffsets = {};
         const initialExhausted = {};
         const initialCounts = {};
@@ -263,7 +263,7 @@ export default function Results() {
           signal: searchControllerRef.current?.signal,
         });
         const currentGroup = results[groupIndex];
-        // Avoid duplicate cards if RAWG includes an item already shown on an earlier page.
+        // Avoid duplicate cards if a game was already shown on an earlier page.
         const existingIds = new Set(currentGroup.items.map((item) => item.id));
         const uniqueItems = moreResults.items.filter(
           (item) => !existingIds.has(item.id),
@@ -609,7 +609,7 @@ export default function Results() {
             location.state?.category === "Games" ||
             itemToNavigate.type === "game"
           ) {
-            // Reuse the Similar Title flow when asking RAWG for games like this one.
+            // Reuse the Similar Title flow for games like this one.
             navigate("/results", {
               state: {
                 category: "Games",
