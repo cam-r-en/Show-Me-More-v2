@@ -1,12 +1,58 @@
+import { BOOK_TYPES } from "./books/bookOptions.js";
+
 // `suggestionType` opts a text field into provider-backed autocomplete in Form.jsx.
 const FORM_OPTIONS = [
   {
-    //MUSIC CATEGORY
+    value: "Books",
+    label: "Books",
+    subcategoryQuestion: "Which type of books are you looking for?",
+    subOptions: Object.entries(BOOK_TYPES).map(([value, bookType]) => ({
+      value,
+      label: bookType.label,
+      fields: [
+        {
+          id: "bookSearchType",
+          label: "What would you like to search by?",
+          type: "radio",
+          options: [
+            { value: "genres", label: "Genres" },
+            { value: "authors", label: "Authors" },
+            { value: "similar", label: "Similar Titles" },
+          ],
+          subfields: {
+            genres: [
+              { id: "bookGenres", label: "Which genres do you enjoy?", type: "checkbox", options: bookType.genres },
+            ],
+            authors: [
+              { id: "bookAuthors", label: "Which authors do you enjoy?", type: "checkbox", options: bookType.authors },
+              { id: "book-text", label: "Or add authors by name", type: "text", placeholder: "Type an author name", addLabel: "Add author", suggestionType: `book-author-${value}` },
+            ],
+            similar: [
+              { id: "bookSeries", label: "Find books similar to a series or character", type: "checkbox", options: bookType.series },
+              {
+                id: "book-text",
+                label: "Or add favorite titles for similar books",
+                type: "text",
+                placeholder: "Type a title or title and author",
+                addLabel: "Add title",
+                suggestionType: `book-title-${value}`,
+                note: value === "manga"
+                  ? "Recommendations and related manga are provided by AniList."
+                  : "Recommendations use shared Open Library subjects; catalog tags can be incomplete.",
+              },
+            ],
+          },
+        },
+      ],
+    })),
+  },
+  {
+    // Music discovery options
     value: "Music",
     label: "Music",
     subOptions: [
       {
-        //M-GENRES SUBCATEGORY
+        // Music by genre
         value: "genre",
         label: "Genre",
         fields: [
@@ -28,7 +74,7 @@ const FORM_OPTIONS = [
         ],
       },
       {
-        //M-ALBUMS SUBCATEGORY
+        // Similar or new albums
         value: "albums",
         label: "Albums",
         fields: [
@@ -80,13 +126,13 @@ const FORM_OPTIONS = [
         ],
       },
       {
-        //M-ARTISTS SUBCATEGORY
+        // Similar or new artists
         value: "artists",
         label: "Artists",
         fields: [
           {
             id: "eitherOr",
-            label: "Are you looking for a similar artists or something new?",
+            label: "Are you looking for similar artists or something new?",
             type: "radio",
             options: ["Similar Artists", "Something New"],
             subfields: {
@@ -122,17 +168,18 @@ const FORM_OPTIONS = [
     ],
   },
   {
-    //GAME CATEGORY
+    // Game discovery options
     value: "Games",
     label: "Games",
     subOptions: [
       {
+        // Games by genre and filters
         value: "genre",
         label: "Genre",
         fields: [
           {
             id: "favoriteGenres",
-            label: "What's some of your favorite genres?",
+            label: "What're some of your favorite genres?",
             type: "checkbox",
             options: [
               "Action",
@@ -199,7 +246,7 @@ const FORM_OPTIONS = [
         ],
       },
       {
-        //G-TITLES SUBCATEGORY
+        // Similar or new game titles
         value: "titles",
         label: "Titles",
         fields: [
@@ -291,7 +338,7 @@ const FORM_OPTIONS = [
         ],
       },
       {
-        //G-PLATFORMS SUBCATEGORY
+        // Games by console family
         value: "consoles",
         label: "Consoles",
         fields: [

@@ -1,3 +1,4 @@
+/* Page layout and category choices */
 .formPage {
   position: relative;
   width: min(100% - 32px, 980px);
@@ -108,6 +109,7 @@
 }
 
 .fieldSelection,
+/* Dynamic radio and checkbox fields */
 .subFieldSelection {
   display: grid;
   gap: 12px;
@@ -230,6 +232,7 @@ input[type="checkbox"] {
   accent-color: #55b965;
 }
 
+/* Text entry and provider suggestions */
 .textInputField {
   display: flex;
   flex-wrap: wrap;
@@ -382,6 +385,7 @@ input[type="checkbox"] {
   color: #b6f3bd;
 }
 
+/* Selected text items, errors, and navigation */
 .submittedItems {
   width: min(100%, 620px);
   max-width: 100%;
@@ -498,6 +502,7 @@ input[type="checkbox"] {
   font-weight: 700;
 }
 
+/* Responsive form layout */
 @media (max-width: 480px) {
   .formPage {
     width: calc(100% - 20px);

@@ -12,6 +12,7 @@ import Home from "./Pages/Home.jsx";
 import Form from "./Pages/Form.jsx";
 import Results from "./Pages/Results.jsx";
 import PatchNotes from "./Pages/PatchNotes.jsx";
+import PageErrorBoundary from "./Components/PageErrorBoundary.jsx";
 
 function ScrollToTop() {
   const { key } = useLocation();
@@ -28,8 +29,19 @@ function ScrollToTop() {
 }
 
 function App() {
+  const location = useLocation();
+  const pageNames = {
+    "/": "Home page",
+    "/form": "Search form",
+    "/results": "Results page",
+    "/patch-notes": "Patch Notes page",
+  };
   return (
-    <>
+    <PageErrorBoundary
+      key={location.key}
+      page={pageNames[location.pathname] || "Current page"}
+      category={location.state?.category}
+    >
       <ScrollToTop />
       <Routes>
         <Route path="/" element={<Home />} />
@@ -37,7 +49,7 @@ function App() {
         <Route path="/results" element={<Results />} />
         <Route path="/patch-notes" element={<PatchNotes />} />
       </Routes>
-    </>
+    </PageErrorBoundary>
   );
 }
 

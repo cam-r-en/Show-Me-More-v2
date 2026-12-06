@@ -1,3 +1,4 @@
+/* Shared error message and recovery controls */
 .api-error {
   display: flex;
   width: min(100% - 32px, 760px);
@@ -51,8 +52,20 @@
   color: #dce8dd;
 }
 
-.api-error-resolution strong {
+.api-error-content .api-error-alternative {
+  margin-top: 8px;
+}
+
+.api-error-content > p strong {
   color: #a7e4af;
+}
+
+.error-maintenance-note {
+  display: block;
+  margin-top: 8px;
+  font-family: "Roboto", sans-serif;
+  font-size: 0.85em;
+  line-height: 1.5;
 }
 
 .api-error-retry {
@@ -70,6 +83,19 @@
 .api-error-retry:focus-visible {
   border-color: #85d791;
   background: #236a34;
+}
+
+/* Full-page and compact error variants */
+.page-error {
+  display: grid;
+  min-height: 100vh;
+  place-items: center;
+  background: #080c09;
+}
+
+.api-error-link {
+  display: inline-block;
+  text-decoration: none;
 }
 
 .api-error--compact {

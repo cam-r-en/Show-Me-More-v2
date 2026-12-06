@@ -2,12 +2,16 @@ import {
   isGameExclusiveToPlatforms,
   PLATFORM_IDS,
 } from "./platformIds.js";
+import { createRequestQueue, fetchWithTimeout } from "../../requestQueue.js";
+import { cachedCatalogValue } from "../../catalogCache.js";
 
 // Reuse the local placeholder when RAWG has no background artwork for a game.
 export const FALLBACK_GAME_IMAGE = `${import.meta.env.BASE_URL}imgs/Default%20%5BGames%5D.png`;
 
 const RAWG_API_KEY = import.meta.env.VITE_RAWG_API_KEY;
 const PAGE_SIZE = 30;
+const queueRawgRequest = createRequestQueue({ maxConcurrent: 2, intervalMs: 250 });
+let rawgUnavailableUntil = 0;
 // Less common tags receive greater weight when building a Similar Title profile.
 const SIMILARITY_TAG_WEIGHT_BASE = 200000;
 // These very common labels describe broad gameplay or Steam features, not a game's identity.
@@ -276,7 +280,7 @@ export async function fetchGameSuggestions(query) {
 }
 
 // Centralize API-key validation, query-string construction, and HTTP errors.
-async function rawgFetch(path, params = {}) {
+export async function rawgFetch(path, params = {}, signal) {
   if (!RAWG_API_KEY) {
     throw new Error("Missing RAWG API key.");
   }
@@ -288,27 +292,72 @@ async function rawgFetch(path, params = {}) {
     }
   });
 
-  const response = await fetch(`https://api.rawg.io/api${path}?${searchParams}`);
-  if (response.status === 401) {
-    throw new Error(
-      "RAWG returned 401. Check whether RAWG is available; if it is, verify VITE_RAWG_API_KEY in .env.",
-    );
-  }
-  if (!response.ok) {
-    throw new Error(`RAWG API error: ${response.status} ${response.statusText}`);
-  }
-  return response.json();
+  const cacheParams = new URLSearchParams(searchParams);
+  cacheParams.delete("key");
+  cacheParams.sort();
+  return cachedCatalogValue(`rawg:${path}?${cacheParams}`, () => queueRawgRequest(async () => {
+    if (Date.now() < rawgUnavailableUntil) {
+      throw new Error("RAWG API error: 429. Please wait before trying again.");
+    }
+    let response;
+    try {
+      response = await fetchWithTimeout(`https://api.rawg.io/api${path}?${searchParams}`, {
+        signal,
+      });
+    } catch (error) {
+      if (signal?.aborted) throw error;
+      console.warn("RAWG network request failed:", error);
+      throw new Error(`RAWG network error: ${error.message}`);
+    }
+    if (response.status === 429) {
+      const retryAfter = response.headers?.get("Retry-After");
+      const seconds = Number(retryAfter);
+      const retryAt = retryAfter && !Number.isFinite(seconds)
+        ? Date.parse(retryAfter)
+        : Date.now() + (Number.isFinite(seconds) ? seconds * 1000 : 0);
+      rawgUnavailableUntil = Math.max(Date.now() + 30000, retryAt || 0);
+    }
+    if (response.status === 401) {
+      throw new Error(
+        "RAWG returned 401. Check whether RAWG is available; if it is, verify VITE_RAWG_API_KEY in .env.",
+      );
+    }
+    if (!response.ok) {
+      throw new Error(`RAWG API error: ${response.status} ${response.statusText}`);
+    }
+    try {
+      const data = await response.json();
+      for (const field of ["next", "previous"]) {
+        if (typeof data?.[field] === "string") {
+          const link = new URL(data[field]);
+          link.searchParams.delete("key");
+          data[field] = link.toString();
+        }
+      }
+      return data;
+    } catch (error) {
+      if (signal?.aborted) throw error;
+      console.warn("RAWG returned an invalid response:", error);
+      throw new Error("RAWG returned an invalid response.");
+    }
+  }, signal), {
+    signal,
+    validate: (data) => data && typeof data === "object" && !Array.isArray(data) &&
+      !data.error && (path === "/games" || path === "/developers" || path === "/publishers" || path.endsWith("/game-series")
+        ? Array.isArray(data.results)
+        : typeof data.name === "string"),
+  });
 }
 
 // A company can be listed as a developer, a publisher, or both in RAWG.
-async function resolveCompanyIds(endpoint, companies) {
+async function resolveCompanyIds(endpoint, companies, signal) {
   const resolved = await Promise.all(
     companies.map(async (company) => {
       const searchTerm = DEVELOPER_ALIASES[company.toLowerCase()] || company;
       const data = await rawgFetch(endpoint, {
         search: searchTerm,
         page_size: 40,
-      });
+      }, signal);
       const normalize = (name) => name.toLowerCase().replace(/[^a-z0-9]/g, "");
       const query = normalize(searchTerm);
       // Include matching subsidiary records, such as Rockstar North and Rockstar San Diego.
@@ -322,7 +371,7 @@ async function resolveCompanyIds(endpoint, companies) {
 }
 
 // Convert the game-specific selections passed from the form into RAWG filters.
-async function getGameFilters(searchData) {
+async function getGameFilters(searchData, signal) {
   const genres = searchData.genres || searchData.favoriteGenres || [];
   const platforms = searchData.platforms || searchData.preferrableConsole || [];
   const developers = searchData.developers || searchData.preferrableDevelopers || [];
@@ -379,8 +428,8 @@ async function getGameFilters(searchData) {
 
   // Search both company roles because RAWG may classify a company differently per title.
   const [developerMatches, publisherMatches] = await Promise.all([
-    resolveCompanyIds("/developers", selectedDevelopers),
-    resolveCompanyIds("/publishers", selectedDevelopers),
+    resolveCompanyIds("/developers", selectedDevelopers, signal),
+    resolveCompanyIds("/publishers", selectedDevelopers, signal),
   ]);
   const missing = selectedDevelopers.filter(
     (company, index) =>
@@ -469,7 +518,7 @@ function getSimilarityScore(game, profile) {
 }
 
 // Fetch every query, merge unique RAWG games, then apply request-specific filters and ranking.
-async function fetchGamePage(request, page) {
+async function fetchGamePage(request, page, signal) {
   const queries = request.queries || [request.params];
   // Keep a separate cursor for each tag/genre query; their result sets end on different pages.
   const queryStates =
@@ -482,7 +531,7 @@ async function fetchGamePage(request, page) {
             ...queryState.params,
             page: queryState.page,
             page_size: request.pageSize || PAGE_SIZE,
-          })
+          }, signal)
         : null,
     ),
   );
@@ -557,12 +606,13 @@ async function fetchGamePage(request, page) {
   };
 }
 
-async function fetchSearchResults(searchData) {
+// Discover games from the form's genre, platform, company, and rating filters.
+async function fetchSearchResults(searchData, signal) {
   // Preserve all valid filter combinations and let fetchGamePage merge/deduplicate them.
   const query = Array.isArray(searchData.query)
     ? searchData.query.join(" ")
     : searchData.query || "";
-  const queries = await getGameFilters(searchData);
+  const queries = await getGameFilters(searchData, signal);
   const searchTerm = query.trim();
   const includeAdultOnlyGames = Boolean(searchData.includeAdultOnlyGames);
 
@@ -578,7 +628,7 @@ async function fetchSearchResults(searchData) {
     ),
     includeAdultOnlyGames,
   };
-  const data = await fetchGamePage(request, 1);
+  const data = await fetchGamePage(request, 1, signal);
   return data.results?.length
     ? [
         createGroup(
@@ -595,7 +645,8 @@ async function fetchSearchResults(searchData) {
 }
 
 // The Consoles subcategory does not need genre/developer query chaining.
-async function fetchConsoleResults(searchData) {
+// Console discovery scans candidates and verifies platform exclusivity.
+async function fetchConsoleResults(searchData, signal) {
   const consoles =
     searchData.platforms?.length
       ? searchData.platforms
@@ -646,7 +697,7 @@ async function fetchConsoleResults(searchData) {
         exclusivePlatformIds: platformIds,
         includeAdultOnlyGames,
       };
-      const data = await fetchExclusiveConsoleBatch(request, 1);
+      const data = await fetchExclusiveConsoleBatch(request, 1, PAGE_SIZE, signal);
       if (!data.results.length && !data.hasMore) return null;
 
       return createGroup(
@@ -664,6 +715,7 @@ async function fetchExclusiveConsoleBatch(
   request,
   startPage,
   targetCount = PAGE_SIZE,
+  signal,
 ) {
   // RAWG's platform filter includes multi-platform games, so scan popular pages and
   // keep only titles whose complete platform list belongs to the selected family.
@@ -681,7 +733,7 @@ async function fetchExclusiveConsoleBatch(
       ...request.params,
       page,
       page_size: RAWG_PAGE_SIZE,
-    });
+    }, signal);
 
     for (const game of data.results || []) {
       if (results.size >= targetCount) break;
@@ -743,7 +795,8 @@ export async function fetchGameSeriesResults(gameId, gameName) {
 }
 
 // Find each entered title in RAWG, then rank games with its most informative tags.
-async function fetchSimilarTitles(searchData) {
+// Similar-title discovery builds a profile from the selected game's metadata.
+async function fetchSimilarTitles(searchData, signal) {
   const titles = (Array.isArray(searchData.query)
     ? searchData.query
     : [searchData.query]
@@ -762,9 +815,9 @@ async function fetchSimilarTitles(searchData) {
       let details;
       // A selected suggestion already has a RAWG ID; free text must be resolved by name.
       if (selection.type === "game" && selection.id) {
-        details = await rawgFetch(`/games/${encodeURIComponent(selection.id)}`);
+        details = await rawgFetch(`/games/${encodeURIComponent(selection.id)}`, {}, signal);
       } else {
-        const search = await rawgFetch("/games", { search: title, page_size: 10 });
+        const search = await rawgFetch("/games", { search: title, page_size: 10 }, signal);
         const normalizeTitle = (value) => value.toLowerCase().replace(/[^a-z0-9]/g, "");
         const normalizedTitle = normalizeTitle(title);
         const matchedGame =
@@ -772,7 +825,7 @@ async function fetchSimilarTitles(searchData) {
             (game) => normalizeTitle(game.name) === normalizedTitle,
           ) || search.results?.[0];
         if (!matchedGame) return null;
-        details = await rawgFetch(`/games/${matchedGame.id}`);
+        details = await rawgFetch(`/games/${matchedGame.id}`, {}, signal);
       }
 
       const tags = (details.tags || [])
@@ -851,7 +904,7 @@ async function fetchSimilarTitles(searchData) {
         return group;
       }
 
-      const data = await fetchGamePage(request, 1);
+      const data = await fetchGamePage(request, 1, signal);
       const relatedGames = (data.results || []).filter(
         (game) => String(game.id) !== String(details.id),
       );
@@ -870,36 +923,55 @@ async function fetchSimilarTitles(searchData) {
 }
 
 // Route the form's Similar Title choice to recommendations; other game searches use filters.
-export async function fetchGameResults(searchData) {
-  if (searchData.subcategory === "consoles") {
-    return fetchConsoleResults(searchData);
+async function withGameSearchSignal(signal, run) {
+  const controller = new AbortController();
+  const abort = () => controller.abort();
+  if (signal?.aborted) controller.abort();
+  signal?.addEventListener("abort", abort, { once: true });
+  try {
+    return await run(controller.signal);
+  } finally {
+    controller.abort();
+    signal?.removeEventListener("abort", abort);
   }
-  if (
-    searchData.subcategory === "titles" &&
-    searchData.subfield === "Similar Title"
-  ) {
-    return fetchSimilarTitles(searchData);
-  }
-  return fetchSearchResults(searchData);
+}
+
+export async function fetchGameResults(searchData, { signal } = {}) {
+  return withGameSearchSignal(signal, async (searchSignal) => {
+    if (searchData.subcategory === "consoles") {
+      return await fetchConsoleResults(searchData, searchSignal);
+    }
+    if (
+      searchData.subcategory === "titles" &&
+      searchData.subfield === "Similar Title"
+    ) {
+      return await fetchSimilarTitles(searchData, searchSignal);
+    }
+    return await fetchSearchResults(searchData, searchSignal);
+  });
 }
 
 // Fetch the next RAWG page using the request and page saved on the result group.
-export async function fetchMoreGameResults(group) {
-  if (group.request.exclusivePlatformIds) {
-    const data = await fetchExclusiveConsoleBatch(group.request, group.page + 1);
-    return {
-      items: data.results.map(formatGame),
-      page: data.page,
-      hasMore: data.hasMore,
-    };
-  }
+export async function fetchMoreGameResults(group, { signal } = {}) {
+  return withGameSearchSignal(signal, async (searchSignal) => {
+    if (group.request.exclusivePlatformIds) {
+      const data = await fetchExclusiveConsoleBatch(
+        group.request, group.page + 1, PAGE_SIZE, searchSignal,
+      );
+      return {
+        items: data.results.map(formatGame),
+        page: data.page,
+        hasMore: data.hasMore,
+      };
+    }
 
-  const page = group.page + 1;
-  const data = await fetchGamePage(group.request, page);
-  return {
-    items: (data.results || []).map(formatGame),
-    page,
-    hasMore: Boolean(data.next),
-    request: data.request,
-  };
+    const page = group.page + 1;
+    const data = await fetchGamePage(group.request, page, searchSignal);
+    return {
+      items: (data.results || []).map(formatGame),
+      page,
+      hasMore: Boolean(data.next),
+      request: data.request,
+    };
+  });
 }

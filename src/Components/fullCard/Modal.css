@@ -119,28 +119,47 @@
   object-position: center;
 }
 
+.modal-image-book-cover {
+  width: min(100%, 240px);
+  height: auto;
+  max-height: none;
+  aspect-ratio: auto;
+  object-fit: contain;
+  background: #0c100d;
+}
+
 .modal-loading-content {
   display: flex;
   align-items: center;
-  gap: 10px;
+  justify-content: center;
+  gap: 6px;
+  min-height: 20px;
   margin: 4px 0 12px;
   color: #a7e4af;
-  font-size: 0.85rem;
 }
 
-.modal-loading-spinner {
-  width: 16px;
-  height: 16px;
-  flex: 0 0 16px;
-  border: 2px solid rgba(167, 228, 175, 0.28);
-  border-top-color: #a7e4af;
+.modal-loading-dot {
+  width: 7px;
+  height: 7px;
   border-radius: 50%;
-  animation: modalLoadingSpin 0.8s linear infinite;
+  background: currentColor;
+  animation: modalLoadingBounce 0.9s ease-in-out infinite;
 }
 
-@keyframes modalLoadingSpin {
-  to {
-    transform: rotate(360deg);
+.modal-loading-dot:nth-child(2) {
+  animation-delay: 0.15s;
+}
+
+.modal-loading-dot:nth-child(3) {
+  animation-delay: 0.3s;
+}
+
+@keyframes modalLoadingBounce {
+  0%, 60%, 100% {
+    transform: translateY(0);
+  }
+  30% {
+    transform: translateY(-6px);
   }
 }
 
@@ -153,6 +172,14 @@
   overflow-wrap: anywhere;
 }
 
+.modal-identity-note {
+  margin: 0 0 12px;
+  color: #b7c1b8;
+  font-size: 0.8rem;
+  line-height: 1.4;
+}
+
+/* Song preview player */
 .modal-audio-preview {
   box-sizing: border-box;
   width: 100%;
@@ -315,6 +342,20 @@
   color: white;
 }
 
+.modal-author-error {
+  margin-bottom: 12px;
+  color: #f0c4bd;
+}
+
+.modal-author-error button {
+  padding: 6px 12px;
+  border: 1px solid #85d791;
+  border-radius: 6px;
+  background: #173d21;
+  color: white;
+  cursor: pointer;
+}
+
 /* Lay out artist, game-series, and console-exclusive lists responsively inside the modal. */
 .modal-featured-content {
   display: grid;
@@ -359,6 +400,13 @@
   aspect-ratio: 1;
   object-fit: cover;
   border-radius: 4px;
+}
+
+.modal-cover-grid img.modal-featured-book-cover {
+  height: auto;
+  aspect-ratio: auto;
+  object-fit: contain;
+  background: #0c100d;
 }
 .modal-cover-placeholder {
   background: #34343c;
@@ -558,11 +606,13 @@
 
 @media (prefers-reduced-motion: reduce) {
   .modal-overlay,
-  .modal-content {
+  .modal-content,
+  .modal-loading-dot {
     animation: none;
   }
 }
 
+/* Linked full-card stack and navigation */
 .modal-stack-shell {
   display: flex;
   flex-direction: column;

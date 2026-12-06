@@ -4,18 +4,20 @@ import {
   fetchMoreGenreResults,
   fetchMusicSuggestions,
   getAccessToken,
-} from "./musicResults.js";
+} from "./music/musicResults.js";
 import {
   fetchGameResults,
   fetchGameSuggestions,
   fetchMoreGameResults,
-} from "./gameResults.js";
+} from "./games/gameResults.js";
+import { fetchBookResults, fetchMoreBookResults, fetchBookSuggestions } from "./books/bookResults.js";
 
 // Results uses the matching provider's pagination function for each category.
 export {
   fetchMoreAlbumResults,
   fetchMoreGenreResults,
   fetchMoreGameResults,
+  fetchMoreBookResults,
   getAccessToken,
 };
 
@@ -26,7 +28,9 @@ const suggestionProviders = {
   game: (query) => fetchGameSuggestions(query),
 };
 
-export async function fetchSearchSuggestions(type, query) {
+export async function fetchSearchSuggestions(type, query, options = {}) {
+  const bookMatch = /^book-(title|author)-(standard|comics|manga)$/.exec(type);
+  if (bookMatch) return fetchBookSuggestions(bookMatch[2], bookMatch[1], query, options);
   const provider = suggestionProviders[type];
   if (!provider) {
     throw new Error(`No suggestion provider configured for: ${type}`);
@@ -34,12 +38,14 @@ export async function fetchSearchSuggestions(type, query) {
   return provider(query);
 }
 
-export async function fetchResultsByCategory(searchData) {
+export async function fetchResultsByCategory(searchData, options = {}) {
   switch (searchData.category) {
     case "Music":
-      return await fetchMusicResults(searchData);
+      return await fetchMusicResults(searchData, options);
     case "Games":
-      return await fetchGameResults(searchData);
+      return await fetchGameResults(searchData, options);
+    case "Books":
+      return await fetchBookResults(searchData, options);
     default:
       throw new Error(`Unsupported category: ${searchData.category}`);
   }

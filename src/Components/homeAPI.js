@@ -1,19 +1,21 @@
 import {
   isGameExclusiveToPlatforms,
   PLATFORM_IDS,
-} from "./itemResults/platformIds.js";
+} from "./itemResults/games/platformIds.js";
 import {
   FALLBACK_GAME_IMAGE,
   hasExplicitAdultContentHints,
   isAdultsOnlyGame,
-} from "./itemResults/gameResults.js";
+  rawgFetch,
+} from "./itemResults/games/gameResults.js";
 import {
   fetchDeezerArtistImage,
   fetchWikipediaArtistSummary,
   lookupItunes,
   searchItunes,
   searchSpotifyItem,
-} from "./fullCard/mediaAPI.js";
+} from "./fullCard/music/mediaAPI.js";
+import { cachedPublicResponse } from "./catalogCache.js";
 
 const RAWG_API_KEY = import.meta.env.VITE_RAWG_API_KEY;
 const SPOTIFY_CLIENT_ID = import.meta.env.VITE_SPOTIFY_CLIENT_ID;
@@ -31,6 +33,59 @@ const FEATURED_GAME_ESRB_RATINGS = new Set([
   "mature",
 ]);
 const FEATURED_GAME_DECADE_START_YEAR = 2020;
+// Home game data is cached per browser to avoid repeating RAWG requests on refresh.
+const HOME_GAME_CACHE_PREFIX = "smm:home-games:v1:";
+const HOME_GAME_CACHE_TTL_MS = 24 * 60 * 60 * 1000;
+let homeGameCacheWarningShown = false;
+
+function warnHomeGameCache(error) {
+  if (!homeGameCacheWarningShown) {
+    console.warn("Home game cache is unavailable; RAWG requests may be repeated:", error);
+    homeGameCacheWarningShown = true;
+  }
+}
+
+function readHomeGameCache(key, isValid) {
+  try {
+    const saved = localStorage.getItem(HOME_GAME_CACHE_PREFIX + key);
+    if (!saved) return null;
+    const entry = JSON.parse(saved);
+    if (
+      !entry ||
+      typeof entry.savedAt !== "number" ||
+      entry.savedAt > Date.now() ||
+      Date.now() - entry.savedAt >= HOME_GAME_CACHE_TTL_MS ||
+      !isValid(entry.value)
+    ) return null;
+    return entry.value;
+  } catch (error) {
+    warnHomeGameCache(error);
+    return null;
+  }
+}
+
+function writeHomeGameCache(key, value) {
+  try {
+    localStorage.setItem(
+      HOME_GAME_CACHE_PREFIX + key,
+      JSON.stringify({ savedAt: Date.now(), value }),
+    );
+  } catch (error) {
+    warnHomeGameCache(error);
+  }
+}
+
+async function cachedHomeGameContent(key, isValid, load, signal) {
+  if (signal?.aborted) throw new DOMException("Request cancelled.", "AbortError");
+  const cached = readHomeGameCache(key, isValid);
+  if (cached !== null) return cached;
+  const value = await load();
+  if (signal?.aborted) throw new DOMException("Request cancelled.", "AbortError");
+  if (!isValid(value)) throw new Error("RAWG returned invalid home game content.");
+  writeHomeGameCache(key, value);
+  return value;
+}
+
 const FEATURED_GAME_CONSOLES = [
   {
     name: "PlayStation",
@@ -51,6 +106,7 @@ const FEATURED_GAME_CONSOLES = [
 const publicAssetUrl = (path) =>
   `${import.meta.env.BASE_URL}${path.replace(/^\/+/, "")}`;
 
+// Curated artwork overrides shared by home cards and result cards.
 export const customImages = {
   music: {
     Pop: "imgs/Music/Genres - Pop.png",
@@ -75,6 +131,42 @@ export const customImages = {
     Racing: "imgs/Games/Genres - Racing [G].png",
     Casual: "imgs/Games/Genres - Casual [G].png",
     Sports: "imgs/Games/Genres - Sports [G].png",
+  },
+  "book-standard": {
+    Fantasy: "imgs/Books/Standard Books/Genres - Fantasy [SB].png",
+    "Science fiction": "imgs/Books/Standard Books/Genres - Science Fiction [SB].png",
+    Mystery: "imgs/Books/Standard Books/Genres - Mystery [SB].png",
+    Romance: "imgs/Books/Standard Books/Genres - Romance [SB].png",
+    Horror: "imgs/Books/Standard Books/Genres - Horror [SB].png",
+    "Historical fiction": "imgs/Books/Standard Books/Genres - Historical Fiction [SB].png",
+    Biography: "imgs/Books/Standard Books/Genres - Biography [SB].png",
+    Thriller: "imgs/Books/Standard Books/Genres - Thriller [SB].png",
+    Adventure: "imgs/Books/Standard Books/Genres - Adventure [SB].png",
+    "Literary fiction": "imgs/Books/Standard Books/Genres - Literary Fiction [SB].png",
+  },
+  "book-comics": {
+    Superheroes: "imgs/Books/Comics & Graphic Novels/Genres - SH [C&GN].png",
+    Fantasy: "imgs/Books/Comics & Graphic Novels/Genres - Fantasy [C&GN].png",
+    "Science fiction": "imgs/Books/Comics & Graphic Novels/Genres - Science Fiction [C&GN].png",
+    Horror: "imgs/Books/Comics & Graphic Novels/Genres - Horror [C&GN].png",
+    Adventure: "imgs/Books/Comics & Graphic Novels/Genres - Adventure [C&GN].png",
+    Mystery: "imgs/Books/Comics & Graphic Novels/Genres - Mystery [C&GN].png",
+    Humor: "imgs/Books/Comics & Graphic Novels/Genres - Humor [C&GN].png",
+    Memoir: "imgs/Books/Comics & Graphic Novels/Genres - Memoir [C&GN].png",
+    Crime: "imgs/Books/Comics & Graphic Novels/Genres - Crime [C&GN].png",
+    "Historical fiction": "imgs/Books/Comics & Graphic Novels/Genres - Historical History [C&GN].png",
+  },
+  "book-manga": {
+    Action: "imgs/Books/Manga/Genres - Action [M].png",
+    Adventure: "imgs/Books/Manga/Genres - Adventure [M].png",
+    Fantasy: "imgs/Books/Manga/Genres - Fantasy [M].png",
+    Romance: "imgs/Books/Manga/Genres - Romance [M].png",
+    Horror: "imgs/Books/Manga/Genres - Horror [M].png",
+    "Science fiction": "imgs/Books/Manga/Genres - Science Fiction [M].png",
+    Sports: "imgs/Books/Manga/Genres - Sports [M].png",
+    Mystery: "imgs/Books/Manga/Genres - Mystery [M].png",
+    Comedy: "imgs/Books/Manga/Genres - Comedy [M].png",
+    "Historical fiction": "imgs/Books/Manga/Genres - Historical Fiction [M].png",
   },
   globals: {
     Mobile: "https://i.etsystatic.com/42571958/r/il/dc037c/5669149603/il_1080xN.5669149603_lf6q.jpg",
@@ -142,61 +234,6 @@ function normalizeArtistName(name) {
 }
 
 const spotifyArtistIdentityCache = new Map();
-const wikidataArtistIdentityCache = new Map();
-
-export async function resolveWikidataArtistIdentity(artistName) {
-  if (!artistName) return null;
-
-  const cacheKey = normalizeArtistName(artistName);
-  if (!wikidataArtistIdentityCache.has(cacheKey)) {
-    const request = (async () => {
-      try {
-        const params = new URLSearchParams({
-          action: "wbsearchentities",
-          search: artistName,
-          language: "en",
-          format: "json",
-          limit: "5",
-          origin: "*",
-        });
-        const response = await fetch(
-          `https://www.wikidata.org/w/api.php?${params.toString()}`,
-        );
-        if (!response.ok) {
-          wikidataArtistIdentityCache.delete(cacheKey);
-          console.warn(
-            `Wikidata artist identity search failed for "${artistName}": ${response.status}`,
-          );
-          return null;
-        }
-
-        const results = (await response.json()).search || [];
-        const aliasMatch = results.find(
-          (result) =>
-            result.match?.type === "alias" &&
-            normalizeArtistName(result.match.text) === cacheKey &&
-            normalizeArtistName(result.label) !== cacheKey &&
-            /\b(rapper|singer|musician|record producer|songwriter|composer|vocalist|band|disc jockey|dj)\b/i.test(
-              result.description || "",
-            ),
-        );
-        return aliasMatch
-          ? { id: aliasMatch.id, name: aliasMatch.label }
-          : null;
-      } catch (error) {
-        wikidataArtistIdentityCache.delete(cacheKey);
-        console.warn(
-          `Wikidata artist identity search failed for "${artistName}":`,
-          error,
-        );
-        return null;
-      }
-    })();
-    wikidataArtistIdentityCache.set(cacheKey, request);
-  }
-
-  return wikidataArtistIdentityCache.get(cacheKey);
-}
 
 // Get Spotify Token
 export async function getSpotifyAccessToken() {
@@ -224,15 +261,21 @@ export async function resolveSpotifyArtistIdentity(artistName, token) {
   const cacheKey = normalizeArtistName(artistName);
   if (!spotifyArtistIdentityCache.has(cacheKey)) {
     const request = (async () => {
+      const controller = new AbortController();
+      const timeoutId = setTimeout(() => controller.abort(), 8000);
       try {
         const params = new URLSearchParams({
           q: artistName,
           type: "artist",
           limit: "10",
         });
-        const response = await fetch(
-          `https://api.spotify.com/v1/search?${params.toString()}`,
-          { headers: { Authorization: `Bearer ${token}` } },
+        const url = `https://api.spotify.com/v1/search?${params.toString()}`;
+        const response = await cachedPublicResponse(url,
+          () => fetch(url, {
+            headers: { Authorization: `Bearer ${token}` },
+            signal: controller.signal,
+          }),
+          controller.signal,
         );
         if (!response.ok) {
           spotifyArtistIdentityCache.delete(cacheKey);
@@ -260,6 +303,8 @@ export async function resolveSpotifyArtistIdentity(artistName, token) {
           error,
         );
         return null;
+      } finally {
+        clearTimeout(timeoutId);
       }
     })();
     spotifyArtistIdentityCache.set(cacheKey, request);
@@ -272,21 +317,33 @@ export async function resolveSpotifyArtistIdentity(artistName, token) {
 export async function resolveArtistImage(
   artistName,
   spotifyToken,
-  { skipWikipedia = false, spotifyImageFallback = "" } = {},
+  {
+    skipWikipedia = false,
+    spotifyImageFallback = "",
+    artistId = null,
+    artistNameAmbiguous = false,
+  } = {},
 ) {
   if (!artistName) return FALLBACK_ARTIST_IMAGE;
 
-  const canonicalName = formatArtistDisplayName(artistName);
-  const custom = getCustomImage(canonicalName, "music");
+  const canonicalName = artistNameAmbiguous
+    ? artistName
+    : formatArtistDisplayName(artistName);
+  const custom = artistNameAmbiguous ? null : getCustomImage(canonicalName, "music");
   if (custom) return custom;
 
   try {
-    const deezerImage = await fetchDeezerArtistImage(canonicalName);
+    const deezerImage = await fetchDeezerArtistImage(
+      canonicalName,
+      artistId,
+      artistNameAmbiguous,
+    );
     if (deezerImage) return deezerImage;
   } catch (error) {
     console.warn(`Could not load the Deezer image for ${canonicalName}:`, error);
   }
 
+  if (artistNameAmbiguous) return FALLBACK_ARTIST_IMAGE;
   if (spotifyImageFallback) return spotifyImageFallback;
 
   const spotifyArtist = await resolveSpotifyArtistIdentity(
@@ -335,11 +392,11 @@ function createHomeItem(
   };
 }
 
+// Featured music combines Apple charts with artist identity and artwork lookups.
 async function fetchAppleMusicChart(chartType) {
   const chartName = chartType === "songs" ? "topsongs" : "topalbums";
-  const response = await fetch(
-    `https://itunes.apple.com/us/rss/${chartName}/limit=${FEATURED_CHART_SIZE}/json`,
-  );
+  const url = `https://itunes.apple.com/us/rss/${chartName}/limit=${FEATURED_CHART_SIZE}/json`;
+  const response = await cachedPublicResponse(url, () => fetch(url));
   if (!response.ok) {
     throw new Error(`iTunes chart request failed: ${response.status}`);
   }
@@ -464,7 +521,7 @@ function getChartArtists(songEntries, albumEntries) {
     .slice(0, FEATURED_ITEM_COUNT);
 }
 
-async function fetchFeaturedMusicContent() {
+export async function fetchFeaturedMusicContent() {
   const [songEntries, albumEntries] = await Promise.all([
     fetchAppleMusicChart("songs"),
     fetchAppleMusicChart("albums"),
@@ -494,7 +551,7 @@ async function fetchFeaturedMusicContent() {
   const artists = await Promise.all(
     getChartArtists(songEntries, albumEntries).map(async (artist) => {
       const imageUrl = await resolveArtistImage(artist.name, null, {
-        skipWikipedia: true,
+        artistId: artist.artistId,
       });
       return createHomeItem(
         artist.id,
@@ -521,7 +578,8 @@ async function fetchFeaturedMusicContent() {
   };
 }
 
-async function fetchRawgFeaturedGames(filters, exclusivePlatformIds) {
+// Featured games scan RAWG pages and retain eligible platform-exclusive titles.
+async function fetchRawgFeaturedGames(filters, exclusivePlatformIds, signal) {
   if (!RAWG_API_KEY) {
     throw new Error("Missing RAWG API key for featured games.");
   }
@@ -536,7 +594,7 @@ async function fetchRawgFeaturedGames(filters, exclusivePlatformIds) {
     esrb_rating: [...FEATURED_GAME_ESRB_RATINGS].join(","),
     ...filters,
   });
-  let nextUrl = `https://api.rawg.io/api/games?${params.toString()}`;
+  let nextParams = params;
   let pagesFetched = 0;
   const maxPages = exclusivePlatformIds
     ? FEATURED_EXCLUSIVE_GAME_MAX_PAGES
@@ -544,16 +602,13 @@ async function fetchRawgFeaturedGames(filters, exclusivePlatformIds) {
   const games = [];
 
   while (
-    nextUrl &&
+    nextParams &&
     pagesFetched < maxPages &&
     games.length < FEATURED_ITEM_COUNT
   ) {
-    const response = await fetch(nextUrl);
-    if (!response.ok) {
-      throw new Error(`RAWG featured games request failed: ${response.status}`);
-    }
-
-    const data = await response.json();
+    const requestParams = Object.fromEntries(nextParams);
+    delete requestParams.key;
+    const data = await rawgFetch("/games", requestParams, signal);
     if (!Array.isArray(data.results)) {
       throw new Error("RAWG featured games response did not include results.");
     }
@@ -593,62 +648,71 @@ async function fetchRawgFeaturedGames(filters, exclusivePlatformIds) {
         })),
     );
 
-    nextUrl =
-      exclusivePlatformIds && typeof data.next === "string" ? data.next : null;
+    if (exclusivePlatformIds && typeof data.next === "string") {
+      const next = new URL(data.next);
+      if (next.origin !== "https://api.rawg.io" || next.pathname !== "/api/games") {
+        throw new Error("RAWG returned an invalid featured games page.");
+      }
+      nextParams = next.searchParams;
+    } else {
+      nextParams = null;
+    }
     pagesFetched += 1;
   }
 
   return games.slice(0, FEATURED_ITEM_COUNT);
 }
 
-async function fetchFeaturedGameContent() {
-  const today = new Date();
-  const todayDate = today.toISOString().slice(0, 10);
-  const year = today.getUTCFullYear();
-  const decadeRange = `${FEATURED_GAME_DECADE_START_YEAR}-01-01,${todayDate}`;
-  const [popularByConsole, popularSteam] = await Promise.all([
-    Promise.all(
-      FEATURED_GAME_CONSOLES.map(async ({
-        name,
-        platformIds,
-        allowedPlatformIds,
-      }) => ({
-        platform: name,
-        items: await fetchRawgFeaturedGames({
-          dates: decadeRange,
+export async function fetchFeaturedGameContent(signal) {
+  const controller = new AbortController();
+  const cancel = () => controller.abort();
+  if (signal?.aborted) controller.abort();
+  signal?.addEventListener("abort", cancel, { once: true });
+  try {
+    const today = new Date();
+    const todayDate = today.toISOString().slice(0, 10);
+    const year = today.getUTCFullYear();
+    const decadeRange = `${FEATURED_GAME_DECADE_START_YEAR}-01-01,${todayDate}`;
+    const [popularByConsole, popularSteam] = await Promise.all([
+      Promise.all(
+        FEATURED_GAME_CONSOLES.map(async ({
+          name,
+          platformIds,
+          allowedPlatformIds,
+        }) => ({
+          platform: name,
+          items: await cachedHomeGameContent(
+            `featured:${name}`,
+            Array.isArray,
+            () => fetchRawgFeaturedGames({
+              dates: decadeRange,
+              ordering: "-added",
+              platforms: [...new Set(platformIds)].join(","),
+            }, allowedPlatformIds, controller.signal),
+            controller.signal,
+          ),
+        })),
+      ),
+      cachedHomeGameContent(
+        "featured:Steam",
+        Array.isArray,
+        () => fetchRawgFeaturedGames({
           ordering: "-added",
-          platforms: [...new Set(platformIds)].join(","),
-        }, allowedPlatformIds),
-      })),
-    ),
-    fetchRawgFeaturedGames({
-      ordering: "-added",
-      platforms: String(PLATFORM_IDS.pc[0]),
-    }),
-  ]);
+          platforms: String(PLATFORM_IDS.pc[0]),
+        }, undefined, controller.signal),
+        controller.signal,
+      ),
+    ]);
 
-  return { year, popularByConsole, popularSteam };
+    return { year, popularByConsole, popularSteam };
+  } finally {
+    controller.abort();
+    signal?.removeEventListener("abort", cancel);
+  }
 }
 
-// Load featured feeds independently so one provider outage does not hide the other.
-export async function fetchFeaturedContent() {
-  const [musicResult, gamesResult] = await Promise.allSettled([
-    fetchFeaturedMusicContent(),
-    fetchFeaturedGameContent(),
-  ]);
-
-  return {
-    music: musicResult.status === "fulfilled" ? musicResult.value : null,
-    musicError:
-      musicResult.status === "rejected" ? musicResult.reason : null,
-    games: gamesResult.status === "fulfilled" ? gamesResult.value : null,
-    gamesError:
-      gamesResult.status === "rejected" ? gamesResult.reason : null,
-  };
-}
-
-// Build the home-page categories from iTunes and RAWG, applying shared image fallbacks.
-export async function fetchHomeContent() {
+// Build the music categories from iTunes, applying shared image fallbacks.
+export async function fetchHomeMusicContent() {
   const spotifyToken = await getSpotifyAccessToken();
 
   const chosenGenres = [
@@ -688,40 +752,6 @@ export async function fetchHomeContent() {
     { artist: "Michael Jackson", album: "Thriller" },
   ];
 
-  const chosenGameGenres = [
-    "action",
-    "adventure",
-    "platformer",
-    "shooter",
-    "simulation",
-    "fighting",
-    "racing",
-    "casual",
-    "indie",
-    "sports",
-  ];
-  const chosenGames = [
-    "grand-theft-auto-v",
-    "call-of-duty",
-    "the-last-of-us",
-    "minecraft",
-    "marvels-spider-man",
-    "super-mario-odyssey",
-    "resident-evil-4",
-    "borderlands-2",
-    "the-legend-of-zelda-breath-of-the-wild",
-    "fortnite",
-  ];
-  // Fetch one representative RAWG platform per family; PLATFORM_IDS supplies the full family.
-  const chosenConsoleIds = [4, 18, 1, 7, 3];
-  const chosenConsoleNames = [
-    "Steam",
-    "Playstation",
-    "Xbox",
-    "Nintendo",
-    "Mobile",
-  ];
-
   const [genresData, artistsData, albumsData] = await Promise.all([
     Promise.all(chosenGenres.map(async (genre) => {
       const formattedName = formatGenreName(genre);
@@ -747,7 +777,9 @@ export async function fetchHomeContent() {
               normalizeArtistName(item.artistName) ===
               normalizeArtistName(artistName),
           ) || items[0];
-        const resolvedImg = await resolveArtistImage(artistName, spotifyToken);
+        const resolvedImg = await resolveArtistImage(artistName, spotifyToken, {
+          artistId: artist?.artistId,
+        });
         const displayName = formatArtistDisplayName(
           artist?.artistName || artistName,
         );
@@ -889,36 +921,58 @@ export async function fetchHomeContent() {
     ),
   ]);
 
-  let rawGameGenres = [];
-  let rawGamesData = [];
-  let consolesData = [];
-  try {
-    [rawGameGenres, rawGamesData, consolesData] = await Promise.all([
-      Promise.all(
-        chosenGameGenres.map((slug) =>
-          fetch(
-            `https://api.rawg.io/api/genres/${slug}?key=${RAWG_API_KEY}`,
-          ).then((res) => res.json()),
-        ),
-      ),
-      Promise.all(
-        chosenGames.map((slug) =>
-          fetch(
-            `https://api.rawg.io/api/games/${slug}?key=${RAWG_API_KEY}`,
-          ).then((res) => res.json()),
-        ),
-      ),
-      Promise.all(
-        chosenConsoleIds.map((id) =>
-          fetch(
-            `https://api.rawg.io/api/platforms/${id}?key=${RAWG_API_KEY}`,
-          ).then((res) => res.json()),
-        ),
-      ),
-    ]);
-  } catch (error) {
-    console.error("Error fetching home game content:", error);
-  }
+  return {
+    genres: genresData,
+    artists: artistsData,
+    albums: albumsData,
+  };
+}
+
+// Load each curated game item independently so partial provider failures remain visible.
+export async function fetchHomeGameContent(signal) {
+  const chosenGameGenres = [
+    "action", "adventure", "platformer", "shooter", "simulation",
+    "fighting", "racing", "casual", "indie", "sports",
+  ];
+  const chosenGames = [
+    "grand-theft-auto-v", "call-of-duty", "the-last-of-us", "minecraft",
+    "marvels-spider-man", "super-mario-odyssey", "resident-evil-4",
+    "borderlands-2", "the-legend-of-zelda-breath-of-the-wild", "fortnite",
+  ];
+  const chosenConsoleIds = [4, 18, 1, 7, 3];
+  const chosenConsoleNames = ["Steam", "Playstation", "Xbox", "Nintendo", "Mobile"];
+
+  const fetchHomeGameItem = async (path) => {
+    return cachedHomeGameContent(
+      `item:${path}`,
+      (item) => item && typeof item.name === "string" && !!item.name.trim(),
+      () => rawgFetch(path, {}, signal),
+      signal,
+    );
+  };
+  const sections = await Promise.all(
+    [
+      chosenGameGenres.map((slug) => fetchHomeGameItem(`/genres/${slug}`)),
+      chosenGames.map((slug) => fetchHomeGameItem(`/games/${slug}`)),
+      chosenConsoleIds.map((id) => fetchHomeGameItem(`/platforms/${id}`)),
+    ].map((requests) => Promise.allSettled(requests)),
+  );
+  if (signal?.aborted) throw new DOMException("Request cancelled.", "AbortError");
+  const [genreResults, gameResults, consoleResults] = sections;
+  const sectionError = (results) => {
+    const failed = results.filter((result) => result.status === "rejected");
+    if (failed.length) {
+      console.warn("Some RAWG home content could not be loaded:", failed[0].reason);
+      return failed[0].reason;
+    }
+    return null;
+  };
+  const rawGameGenres = genreResults.flatMap((result) =>
+    result.status === "fulfilled" ? [result.value] : [],
+  );
+  const rawGamesData = gameResults.flatMap((result) =>
+    result.status === "fulfilled" ? [result.value] : [],
+  );
 
   // Format Game Genres
   const gameGenreData = rawGameGenres.map((genre) => {
@@ -975,12 +1029,14 @@ export async function fetchHomeContent() {
 
   // Format Consoles
   // Mark these as console cards so the modal loads platform descriptions and exclusives.
-  const consolesWithNames = consolesData.map((console, idx) => {
+  const consolesWithNames = consoleResults.flatMap((result, idx) => {
+    if (result.status !== "fulfilled") return [];
+    const console = result.value;
     const consoleName = chosenConsoleNames[idx];
     const family = consoleName === "Steam" ? "pc" : consoleName.toLowerCase();
     const customImg = getCustomImage(consoleName, "globals");
 
-    return {
+    return [{
       ...console,
       type: "console",
       name: consoleName,
@@ -993,19 +1049,19 @@ export async function fetchHomeContent() {
       image_background:
         customImg || console.image_background || FALLBACK_ALBUM_IMAGE,
       imageUrl: customImg || console.image_background || FALLBACK_ALBUM_IMAGE,
-    };
+    }];
   });
 
   return {
-    music: {
-      genres: genresData || [],
-      artists: artistsData || [],
-      albums: albumsData || [],
+    content: {
+      genres: gameGenreData,
+      popular: gamesData,
+      consoles: consolesWithNames,
     },
-    games: {
-      genres: gameGenreData || [],
-      popular: gamesData || [],
-      consoles: consolesWithNames || [],
+    errors: {
+      genres: sectionError(genreResults),
+      popular: sectionError(gameResults),
+      consoles: sectionError(consoleResults),
     },
   };
 }

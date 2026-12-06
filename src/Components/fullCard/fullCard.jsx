@@ -1,5 +1,7 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { ErrorMaintenanceNote } from "../ApiError.jsx";
 import { useItemDetails } from "./useItemDetails.js";
+import PhotoCredit from "../books/PhotoCredit.jsx";
 import {
   getFallbackItemImage,
   getItemImage,
@@ -14,6 +16,7 @@ import {
 } from "./ModalContentParts.jsx";
 import "./Modal.css";
 
+// Match cards by provider ID or normalized identity when navigating the stack.
 function getCardIdentityKeys(item) {
   const type = String(item.type || item.mediaType || "").toLowerCase();
   const identity =
@@ -53,6 +56,7 @@ function formatPreviewTime(time) {
   return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
 }
 
+// Song previews stop when their card is no longer active.
 function SongPreviewPlayer({ src, name, isActive }) {
   const audioRef = useRef(null);
   const playbackRequestedRef = useRef(false);
@@ -149,6 +153,7 @@ function SongPreviewPlayer({ src, name, isActive }) {
       {playbackError && (
         <p className="modal-audio-error" role="alert">
           This preview couldn&apos;t be played.
+          <ErrorMaintenanceNote />
         </p>
       )}
       <audio
@@ -190,7 +195,8 @@ function FullCardPanel({
   depth,
   activeCardRef,
 }) {
-  const { displayItem, isLoading } = useItemDetails(item);
+  const [detailsRetry, setDetailsRetry] = useState(0);
+  const { displayItem, isLoading } = useItemDetails(item, detailsRetry);
   const imageSrc = getItemImage(displayItem, customImages);
   const details = getItemDetails(displayItem);
   const externalUrl =
@@ -200,7 +206,10 @@ function FullCardPanel({
     displayItem.url ||
     displayItem.external_urls?.spotify;
   const isMusicCover = ["album", "song"].includes(displayItem.type);
-  const isArtist = displayItem.type === "artist";
+  const isArtist =
+    displayItem.type === "artist" || displayItem.type === "book-author" ||
+    (displayItem.type === "book" && displayItem.shelf === "authors");
+  const isBookCover = displayItem.type === "book" && !isArtist;
 
   return (
     <div
@@ -234,14 +243,21 @@ function FullCardPanel({
       <img
         src={imageSrc}
         alt={displayItem.name || displayItem.title}
-        className={`modal-image${isMusicCover ? " modal-image-music-cover" : ""}${isArtist ? " modal-image-artist" : ""}`}
+        className={`modal-image${isMusicCover ? " modal-image-music-cover" : ""}${isArtist ? " modal-image-artist" : ""}${isBookCover ? " modal-image-book-cover" : ""}`}
         onError={(event) => {
           event.currentTarget.onerror = null;
           event.currentTarget.src = getFallbackItemImage(displayItem);
         }}
       />
 
+      <PhotoCredit credit={displayItem.imageCredit} />
       <h3 className="modal-title">{displayItem.name || displayItem.title}</h3>
+      {displayItem.type === "artist" && displayItem.artistNameAmbiguous && (
+        <p className="modal-identity-note">
+          Multiple artists share this name. Some details are omitted when we
+          can’t confidently tell them apart.
+        </p>
+      )}
       {displayItem.type === "song" && displayItem.previewUrl && (
         <SongPreviewPlayer
           src={displayItem.previewUrl}
@@ -250,9 +266,14 @@ function FullCardPanel({
         />
       )}
       {isLoading && (
-        <div className="modal-loading-content" role="status" aria-live="polite">
-          <span className="modal-loading-spinner" aria-hidden="true" />
-          <span>Loading additional content...</span>
+        <div
+          className="modal-loading-content"
+          role="status"
+          aria-label="Loading additional content"
+        >
+          <span className="modal-loading-dot" aria-hidden="true" />
+          <span className="modal-loading-dot" aria-hidden="true" />
+          <span className="modal-loading-dot" aria-hidden="true" />
         </div>
       )}
 
@@ -261,6 +282,31 @@ function FullCardPanel({
         displayItem={displayItem}
         onOpenItem={onOpenItem}
       />
+      {displayItem.bookDetailErrors.length > 0 && (
+        <div className="modal-author-error" role="alert">
+          <p>Some details couldn&apos;t be loaded: {displayItem.bookDetailErrors.join("; ")}</p>
+          <button type="button" onClick={() => setDetailsRetry((count) => count + 1)}>Try again</button>
+        </div>
+      )}
+      {displayItem.type === "book-author" && !isLoading && displayItem.bookDetailErrors.length === 0 &&
+        displayItem.bookAuthorMatches.length === 0 && displayItem.bookAuthorWorks.length === 0 && (
+          <p className="modal-identity-note">No works found for this author.</p>
+        )}
+      {displayItem.type === "book" && ["series", "genres"].includes(displayItem.shelf) && !isLoading &&
+        displayItem.bookDetailErrors.length === 0 &&
+        (displayItem.shelf === "series" ? displayItem.bookSeriesPreview : displayItem.bookGenrePreview).length === 0 && (
+          <p className="modal-identity-note">No matching titles found.</p>
+        )}
+        {displayItem.bookEdition?.url && (
+          <a
+            className="modal-source-link"
+            href={displayItem.bookEdition.url}
+            target="_blank"
+            rel="noreferrer"
+          >
+            View this catalog edition
+          </a>
+        )}
       {displayItem.bioSourceUrl && (
         <a
           className="modal-source-link"
@@ -268,7 +314,7 @@ function FullCardPanel({
           target="_blank"
           rel="noreferrer"
         >
-          Description source: Wikipedia
+          Description source: {displayItem.bioSourceLabel || "Wikipedia"}
         </a>
       )}
       {displayItem.creditsSourceUrl && (
@@ -283,6 +329,12 @@ function FullCardPanel({
       )}
 
       <FeaturedContent displayItem={displayItem} onOpenItem={onOpenItem} />
+      {displayItem.type === "book" && displayItem.bookSeries.books.length > 0 && (
+        <p className="modal-identity-note">Related entries may be incomplete.</p>
+      )}
+      {displayItem.type === "book" && displayItem.bookSeriesPreview.length > 0 && (
+        <p className="modal-identity-note">Title matches may include related works and do not represent a complete series.</p>
+      )}
       {(displayItem.type === "album" || displayItem.type === "music") && (
         <AlbumTracklist
           tracks={displayItem.tracklist}
@@ -301,6 +353,7 @@ function FullCardPanel({
   );
 }
 
+// Linked cards share a stack; reopening an existing item brings it to the front.
 function FullCardStack({
   item,
   customImages,
@@ -314,7 +367,8 @@ function FullCardStack({
   const [reopenVersion, setReopenVersion] = useState(0);
   const activeCardRef = useRef(null);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
+    const scrollX = window.scrollX;
     const scrollY = window.scrollY;
     const body = document.body;
     const previousStyles = {
@@ -334,7 +388,7 @@ function FullCardStack({
       body.style.top = previousStyles.top;
       body.style.width = previousStyles.width;
       body.style.overflow = previousStyles.overflow;
-      window.scrollTo(0, scrollY);
+      window.scrollTo({ left: scrollX, top: scrollY, behavior: "instant" });
     };
   }, []);
 

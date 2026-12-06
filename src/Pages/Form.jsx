@@ -2,9 +2,63 @@ import React, { useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import FORM_OPTIONS from "../Components/form.js";
 import { fetchSearchSuggestions } from "../Components/itemResults/apiFetcher.js";
-import ApiError from "../Components/ApiError.jsx";
-import { getHighResolutionArtworkUrl } from "../Components/fullCard/utility.js";
+import ApiError, { ErrorMaintenanceNote } from "../Components/ApiError.jsx";
+import {
+  getFallbackItemImage,
+  getHighResolutionArtworkUrl,
+} from "../Components/fullCard/utility.js";
 import "./Form.css";
+
+function SuggestionList({ suggestionType, textInput, state, category, onRetry, onSelect }) {
+  if (!suggestionType || textInput.trim().length < 2 || !state) return null;
+  return (
+    <div className="suggestionList" role="listbox">
+      {state.loading && <p className="suggestionMessage" role="status">Searching...</p>}
+      {!state.loading && state.error && (
+        <ApiError error={state.error} category={category} compact onRetry={onRetry} />
+      )}
+      {!state.loading && !state.error && state.items.map((suggestion) => {
+        const description = suggestion.type === "game"
+          ? [suggestion.released, suggestion.platforms].filter(Boolean).join(" · ")
+          : suggestion.subtitle;
+        return (
+          <button
+            key={`${suggestion.type}-${suggestion.id}`}
+            type="button"
+            className="suggestionOption"
+            role="option"
+            aria-selected="false"
+            onMouseDown={(event) => event.preventDefault()}
+            onClick={() => onSelect(suggestion)}
+          >
+            {suggestion.imageUrl || ["book", "book-author"].includes(suggestion.type) ? (
+              <img
+                src={getHighResolutionArtworkUrl(suggestion.imageUrl || getFallbackItemImage(suggestion))}
+                alt=""
+                onError={(event) => {
+                  event.currentTarget.onerror = null;
+                  event.currentTarget.src = getFallbackItemImage(suggestion);
+                }}
+                className={["artist", "book-author"].includes(suggestion.type) ? "artistImage" : undefined}
+              />
+            ) : <span className="suggestionImagePlaceholder" aria-hidden="true" />}
+            <span className="suggestionText">
+              <strong>{suggestion.title}</strong>
+              {description && <small>{description}</small>}
+            </span>
+          </button>
+        );
+      })}
+      {!state.loading && !state.error && state.searched && state.items.length === 0 && (
+        <p className="suggestionMessage">
+          {suggestionType === "album"
+            ? "No matching albums found. Check the spelling and try including both the album title and artist."
+            : "No matching items found. Check the spelling or try a different search."}
+        </p>
+      )}
+    </div>
+  );
+}
 
 export default function Form() {
   // Main form states for tracking user selections and inputs
@@ -53,7 +107,7 @@ export default function Form() {
     (field) => field.type === "text",
   )?.suggestionType;
   const currentSuggestionState =
-    suggestionState.query === textInput.trim() ? suggestionState : null;
+    suggestionState.query === textInput.trim() && suggestionState.type === suggestionType ? suggestionState : null;
 
   useEffect(() => {
     // Debounce provider lookups while typing and ignore responses for stale queries.
@@ -61,10 +115,12 @@ export default function Form() {
     if (!suggestionType || searchTerm.length < 2) return undefined;
 
     let active = true;
+    const controller = new AbortController();
     const timeoutId = setTimeout(async () => {
       if (active) {
         setSuggestionState({
           query: searchTerm,
+          type: suggestionType,
           items: [],
           loading: true,
           searched: false,
@@ -73,10 +129,11 @@ export default function Form() {
       }
 
       try {
-        const results = await fetchSearchSuggestions(suggestionType, searchTerm);
+        const results = await fetchSearchSuggestions(suggestionType, searchTerm, { signal: controller.signal });
         if (active) {
           setSuggestionState({
             query: searchTerm,
+            type: suggestionType,
             items: results,
             loading: false,
             searched: true,
@@ -87,6 +144,7 @@ export default function Form() {
         if (active) {
           setSuggestionState({
             query: searchTerm,
+            type: suggestionType,
             items: [],
             loading: false,
             searched: true,
@@ -99,6 +157,7 @@ export default function Form() {
     return () => {
       active = false;
       clearTimeout(timeoutId);
+      controller.abort();
     };
   }, [suggestionType, textInput, suggestionRetryCount]);
 
@@ -115,6 +174,7 @@ export default function Form() {
 
     setQuery((current) => [...current, textInput.trim()]);
     setTextInput("");
+    setError("");
   };
   const handleSelectSuggestion = (suggestion) => {
     // Keep the full provider object so submitting a result preserves its ID and artist/platform details.
@@ -165,7 +225,33 @@ export default function Form() {
     }
 
     if (!subcategory) {
-      setError("Form incompleted");
+      setError(category === "Books" ? "Please choose a book type" : "Form incompleted");
+      return;
+    }
+
+    if (category === "Books") {
+      if (!subfield) {
+        setError("Please choose a book search type");
+        return;
+      }
+      const enteredItems = [...query, ...(textInput.trim() ? [textInput.trim()] : [])];
+      const genres = subfield === "genres" ? selectedCheckboxes.bookGenres || [] : [];
+      const authors = subfield === "authors" ? [...(selectedCheckboxes.bookAuthors || []), ...enteredItems] : [];
+      const series = subfield === "similar" ? selectedCheckboxes.bookSeries || [] : [];
+      const titles = subfield === "similar" ? enteredItems : [];
+      if (!genres.length && !authors.length && !series.length && !titles.length) {
+        setError(
+          subfield === "genres"
+            ? "Please choose a genre"
+            : subfield === "authors"
+              ? "Please choose or enter an author"
+              : "Please choose a series or enter a favorite title",
+        );
+        return;
+      }
+      navigate("/results", {
+        state: { category, bookType: subcategory, genres, authors, series, query: titles },
+      });
       return;
     }
 
@@ -264,7 +350,7 @@ export default function Form() {
         </div>
 
         {/* 2. Subcategories Selection (e.g., Genres, Albums, Artists) */}
-        {selectedCategoryData && (
+        {selectedCategoryData && category !== "Books" && (
           <div className="subCategorySelection">
             {selectedCategoryData.subOptions.map((subOption) => (
               <div key={subOption.value} className="formSubCategory">
@@ -292,8 +378,119 @@ export default function Form() {
           </div>
         )}
 
+        {category === "Books" && (
+          <>
+            <p>{selectedCategoryData.subcategoryQuestion}</p>
+            <div className="subCategorySelection">
+              {selectedCategoryData.subOptions.map((option) => (
+                <label key={option.value}>
+                  <input
+                    type="radio"
+                    name="bookType"
+                    value={option.value}
+                    checked={subcategory === option.value}
+                    onChange={() => {
+                      setSubCategory(option.value);
+                      setSubField("");
+                      setSelectedCheckboxes({});
+                      setQuery([]);
+                      setTextInput("");
+                      setError("");
+                    }}
+                  />
+                  {option.label}
+                </label>
+              ))}
+            </div>
+            {selectedSubCategoryData?.fields.map((field) => (
+              <React.Fragment key={field.id}>
+                <p>{field.label}</p>
+                <div className="subCategorySelection">
+                  {field.options.map((option) => (
+                    <label key={option.value}>
+                      <input
+                        type="radio"
+                        name={field.id}
+                        value={option.value}
+                        checked={subfield === option.value}
+                        onChange={() => {
+                          setSubField(option.value);
+                          setSelectedCheckboxes({});
+                          setQuery([]);
+                          setTextInput("");
+                          setError("");
+                        }}
+                      />
+                      {option.label}
+                    </label>
+                  ))}
+                </div>
+              </React.Fragment>
+            ))}
+            {selectedSubFieldData && (
+              <div className="fieldSelection">
+                {selectedSubFieldData.map((field) => (
+                  <div className="formField" key={field.id}>
+                    <p id={`${field.id}-label`}>{field.label}</p>
+                    {field.type === "checkbox" && (
+                      <div role="group" aria-labelledby={`${field.id}-label`}>
+                        {field.options.map((option) => (
+                          <label key={option}>
+                            <input
+                              type="checkbox"
+                              checked={(selectedCheckboxes[field.id] || []).includes(option)}
+                              onChange={(event) => handleCheckboxChange(field.id, option, event.target.checked)}
+                            />
+                            {option}
+                          </label>
+                        ))}
+                      </div>
+                    )}
+                    {field.type === "text" && (
+                      <>
+                        <div className="textInputField">
+                          <div className="suggestionInputContainer">
+                            <input
+                              type="text"
+                              aria-labelledby={`${field.id}-label`}
+                              value={textInput}
+                              onChange={handleInputChange}
+                              autoComplete="off"
+                              aria-autocomplete="list"
+                              aria-expanded={Boolean(currentSuggestionState && textInput.trim().length >= 2)}
+                              onKeyDown={(event) => {
+                                if (event.key === "Enter") handleAddItem(event);
+                              }}
+                              placeholder={field.placeholder}
+                            />
+                            <SuggestionList
+                              suggestionType={suggestionType}
+                              textInput={textInput}
+                              state={currentSuggestionState}
+                              category={category}
+                              onRetry={() => setSuggestionRetryCount((count) => count + 1)}
+                              onSelect={handleSelectSuggestion}
+                            />
+                          </div>
+                          <button
+                            className="add-button"
+                            type="button"
+                            aria-label={field.addLabel}
+                            onClick={handleAddItem}
+                          >✓</button>
+                        </div>
+                        {field.note && <small>{field.note}</small>}
+                      </>
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
+          </>
+        )}
+
         {/* 3. Primary Field Choices (Checkboxes or Radio options) */}
-        {selectedSubCategoryData && (
+        {category !== "Books" && selectedSubCategoryData && (
           <div className="fieldSelection">
             {selectedSubCategoryData.fields.map((field) => (
               <div key={field.id} className="formField">
@@ -349,7 +546,7 @@ export default function Form() {
         )}
 
         {/* 4. Nested Subfields (e.g., Track Length selectors or Text input bars) */}
-        {selectedSubFieldData && (
+        {category !== "Books" && selectedSubFieldData && (
           <div className="subFieldSelection">
             {selectedSubFieldData.map((subfieldItem) => (
               <div key={subfieldItem.id} className="formField">
@@ -409,86 +606,14 @@ export default function Form() {
                           }
                         }}
                       />
-                      {suggestionType &&
-                        textInput.trim().length >= 2 &&
-                        currentSuggestionState && (
-                        <div className="suggestionList" role="listbox">
-                          {currentSuggestionState.loading && (
-                            <p className="suggestionMessage" role="status">
-                              Searching...
-                            </p>
-                          )}
-                          {!currentSuggestionState.loading &&
-                            currentSuggestionState.error && (
-                            <ApiError
-                              error={currentSuggestionState.error}
-                              compact
-                              onRetry={() =>
-                                setSuggestionRetryCount((count) => count + 1)
-                              }
-                            />
-                          )}
-                          {!currentSuggestionState.loading &&
-                            !currentSuggestionState.error &&
-                            currentSuggestionState.items.map((suggestion) => {
-                              // Games show release/platform context; music shows its artist or category.
-                              const description =
-                                suggestion.type === "game"
-                                  ? [
-                                      suggestion.released,
-                                      suggestion.platforms,
-                                    ]
-                                      .filter(Boolean)
-                                      .join(" · ")
-                                  : suggestion.subtitle;
-                              return (
-                                <button
-                                  key={`${suggestion.type}-${suggestion.id}`}
-                                  type="button"
-                                  className="suggestionOption"
-                                  role="option"
-                                  onMouseDown={(event) => event.preventDefault()}
-                                  onClick={() =>
-                                    handleSelectSuggestion(suggestion)
-                                  }
-                                >
-                                  {suggestion.imageUrl ? (
-                                    <img
-                                      src={getHighResolutionArtworkUrl(
-                                        suggestion.imageUrl,
-                                      )}
-                                      alt=""
-                                      className={
-                                        suggestion.type === "artist"
-                                          ? "artistImage"
-                                          : undefined
-                                      }
-                                    />
-                                  ) : (
-                                    <span
-                                      className="suggestionImagePlaceholder"
-                                      aria-hidden="true"
-                                    />
-                                  )}
-                                  <span className="suggestionText">
-                                    <strong>{suggestion.title}</strong>
-                                    {description && <small>{description}</small>}
-                                  </span>
-                                </button>
-                              );
-                            })}
-                          {!currentSuggestionState.loading &&
-                            !currentSuggestionState.error &&
-                            currentSuggestionState.searched &&
-                            currentSuggestionState.items.length === 0 && (
-                              <p className="suggestionMessage">
-                                {suggestionType === "album"
-                                  ? "No matching albums found. Check the spelling and try including both the album title and artist."
-                                  : "No matching items found. Check the spelling or try a different search."}
-                              </p>
-                            )}
-                        </div>
-                      )}
+                      <SuggestionList
+                        suggestionType={suggestionType}
+                        textInput={textInput}
+                        state={currentSuggestionState}
+                        category={category}
+                        onRetry={() => setSuggestionRetryCount((count) => count + 1)}
+                        onSelect={handleSelectSuggestion}
+                      />
                     </div>
                     <button className="add-button" type="button" onClick={handleAddItem}>
                       ✓
@@ -520,13 +645,18 @@ export default function Form() {
         )}
 
         {/* Error message display banner */}
-        {error && <p className="errorMessage">{error}</p>}
+        {error && (
+          <p className="errorMessage">
+            {error}
+            <ErrorMaintenanceNote />
+          </p>
+        )}
       </div>
 
       {/* Submitted Text Items List (Chips/Tags preview) */}
       {query.length > 0 && (
         <div className="submittedItems">
-          <h3>Similar to...</h3>
+          <h3>{category === "Books" && subfield === "authors" ? "Authors" : "Similar to..."}</h3>
           <ul>
             {query.map((item, index) => (
               <li key={index} className="submittedItem">

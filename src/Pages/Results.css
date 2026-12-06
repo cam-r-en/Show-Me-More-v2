@@ -11,6 +11,7 @@
   color: #f5f7f5;
 }
 
+/* Animated search loading screen */
 .results-loading {
   display: grid;
   min-height: 100vh;
@@ -18,6 +19,54 @@
   place-items: center;
   overflow: hidden;
   background-color: black;
+}
+
+.results-loading-content {
+  display: flex;
+  width: min(100% - 40px, 560px);
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+}
+
+.results-loading-title {
+  min-height: 1.5em;
+  margin: 20px 0 6px;
+  color: #e7f2e8;
+  font-family: "Righteous", cursive, sans-serif;
+  font-size: clamp(1.05rem, 3vw, 1.3rem);
+}
+
+.results-loading-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+}
+
+.results-loading-message {
+  margin: 0;
+  color: #aeb8af;
+  font-family: "Roboto", sans-serif;
+  font-size: clamp(0.8rem, 2.2vw, 0.85rem);
+  line-height: 1.5;
+  animation: results-loading-message-fade 24s ease-in-out infinite;
+}
+
+@keyframes results-loading-message-fade {
+  0%,
+  20.833%,
+  87.5%,
+  100% {
+    opacity: 1;
+  }
+
+  25%,
+  83.333% {
+    opacity: 0;
+  }
 }
 
 .results-loading-mark,
@@ -113,6 +162,7 @@
   }
 }
 
+/* Results header and selected game filters */
 .r-top {
   display: flex;
   width: min(100% - 32px, 1440px);
@@ -210,6 +260,7 @@
   background: #236a34;
 }
 
+/* Result groups, source items, and cards */
 .subgenre-group {
   width: min(100% - 32px, 1440px);
   align-self: center;
@@ -335,6 +386,38 @@
   padding-bottom: 8px;
 }
 
+.book-source-note {
+  max-width: 65ch;
+  margin: 18px 0 0;
+  color: #b7c2b9;
+  font: 0.85rem/1.5 "Roboto", sans-serif;
+  text-align: center;
+}
+
+.r-card-grid.sourceItemGrid.book-source-grid {
+  width: min(100%, 760px);
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 105px), 110px));
+  justify-content: center;
+  gap: 10px;
+}
+
+.book-source-grid .sourceItemCard.r-card {
+  min-height: 0;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px;
+  text-align: center;
+}
+
+.book-source-grid .sourceItemCard .r-card-content {
+  align-items: center;
+  text-align: center;
+}
+
+.book-source-grid .sourceItemCard.r-card img {
+  width: min(100%, 90px);
+}
+
 .r-card-grid:not(.sourceItemGrid) {
   width: 100%;
   padding: clamp(10px, 2vw, 20px);
@@ -403,6 +486,13 @@
 .r-card img.artistImage {
   object-fit: cover;
   object-position: center;
+}
+
+.r-card img.bookImage {
+  height: auto;
+  aspect-ratio: auto;
+  object-fit: contain;
+  background: #0c100d;
 }
 
 .sourceItemCard.r-card img {
@@ -480,6 +570,7 @@
   content: "";
 }
 
+/* Pagination and empty-result states */
 .toggle-btn-container {
   display: flex;
   width: 100%;
@@ -544,6 +635,7 @@
   text-decoration: none;
 }
 
+/* Mobile and reduced-motion adjustments */
 @media (max-width: 480px) {
   .results-page {
     padding-top: 12px;
@@ -597,7 +689,8 @@
 
 @media (prefers-reduced-motion: reduce) {
   .results-loading-word,
-  .results-loading-dot {
+  .results-loading-dot,
+  .results-loading-message {
     animation: none;
   }
 

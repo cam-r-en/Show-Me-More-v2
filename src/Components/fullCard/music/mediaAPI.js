@@ -1,22 +1,30 @@
 import {
   normalizeMusicName,
   splitArtistCredits,
-} from "./utility.js";
+} from "../utility.js";
+import { cachedCatalogValue, cachedPublicResponse } from "../../catalogCache.js";
 
 const deezerRelatedArtistCache = new Map();
 const deezerArtistImageCache = new Map();
+const deezerArtistSearchCache = new Map();
+const deezerArtistAlbumsCache = new Map();
 const musicBrainzAlbumTagCache = new Map();
 const musicBrainzSongCreditCache = new Map();
 const musicBrainzLabelCache = new Map();
 const deezerRequestQueue = [];
-const DEEZER_REQUEST_INTERVAL_MS = 250;
-const DEEZER_MAX_CONCURRENT_REQUESTS = 2;
+const DEEZER_REQUEST_INTERVAL_MS = 600;
+const DEEZER_MAX_CONCURRENT_REQUESTS = 1;
+const DEEZER_MAX_RATE_LIMIT_RETRIES = 2;
+const DEEZER_FAILURE_COOLDOWN_MS = 30000;
+const DEEZER_MAX_AMBIGUOUS_ARTISTS = 5;
 const MUSICBRAINZ_REQUEST_INTERVAL_MS = 1100;
 const MUSICBRAINZ_MAX_RETRIES = 2;
 let deezerJsonpSequence = 0;
 let deezerActiveRequests = 0;
 let deezerNextRequestAt = 0;
 let deezerQueueTimer = null;
+let deezerConsecutiveFailures = 0;
+let deezerUnavailableUntil = 0;
 let musicBrainzRequestQueue = Promise.resolve();
 let musicBrainzNextRequestAt = 0;
 
@@ -41,6 +49,27 @@ function createMusicBrainzRequestError(requestLabel, status, retryable) {
 }
 
 function fetchMusicBrainzJson(url, requestLabel) {
+  const parsed = new URL(url);
+  const entity = parsed.pathname.split("/").filter(Boolean).at(-1);
+  const resultField = {
+    artist: "artists",
+    recording: "recordings",
+    release: "releases",
+    "release-group": "release-groups",
+  }[entity];
+  return cachedCatalogValue(
+    `musicbrainz:${url}`,
+    () => requestMusicBrainzJson(url, requestLabel),
+    {
+      validate: (data) => data && typeof data === "object" && !Array.isArray(data) &&
+        !data.error && (parsed.searchParams.has("query")
+          ? !!resultField && Array.isArray(data[resultField])
+          : typeof data.id === "string"),
+    },
+  );
+}
+
+function requestMusicBrainzJson(url, requestLabel) {
   const request = musicBrainzRequestQueue.then(async () => {
     for (let attempt = 0; attempt <= MUSICBRAINZ_MAX_RETRIES; attempt++) {
       const delay = musicBrainzNextRequestAt - Date.now();
@@ -232,6 +261,25 @@ export async function fetchMusicBrainzAlbumLabels(
   return musicBrainzLabelCache.get(cacheKey);
 }
 
+// iTunes catalog search and lookup.
+async function fetchItunes(url) {
+  try {
+    return await cachedPublicResponse(url, () => fetch(url));
+  } catch (error) {
+    console.warn("iTunes network request failed:", error);
+    throw new Error("iTunes network error. Check your connection and try again.");
+  }
+}
+
+async function parseItunesResponse(response) {
+  try {
+    return await response.json();
+  } catch (error) {
+    console.warn("iTunes returned an invalid response:", error);
+    throw new Error("iTunes returned an invalid response.");
+  }
+}
+
 // Query Apple's public catalog without requiring an API key.
 export async function searchItunes(entity, term, options = {}) {
   const params = new URLSearchParams({
@@ -242,14 +290,14 @@ export async function searchItunes(entity, term, options = {}) {
   });
   if (options.attribute) params.set("attribute", options.attribute);
 
-  const response = await fetch(
+  const response = await fetchItunes(
     `https://itunes.apple.com/search?${params.toString()}`,
   );
   if (!response.ok) {
     throw new Error(`iTunes search failed: ${response.status}`);
   }
 
-  const data = await response.json();
+  const data = await parseItunesResponse(response);
   return {
     items: data.results || [],
     total: Number(data.resultCount) || 0,
@@ -265,14 +313,14 @@ export async function lookupItunes(id, entity, options = {}) {
   });
   if (options.country) params.set("country", options.country);
 
-  const response = await fetch(
+  const response = await fetchItunes(
     `https://itunes.apple.com/lookup?${params.toString()}`,
   );
   if (!response.ok) {
     throw new Error(`iTunes lookup failed: ${response.status}`);
   }
 
-  const data = await response.json();
+  const data = await parseItunesResponse(response);
   return data.results || [];
 }
 
@@ -284,7 +332,9 @@ export async function fetchWikipediaSummary(
   {
     matchAnyContext = false,
     requireContext = false,
+    requireExactTitle = false,
     searchLimit = 5,
+    signal,
   } = {},
 ) {
   const params = new URLSearchParams({
@@ -295,15 +345,26 @@ export async function fetchWikipediaSummary(
     origin: "*",
     srlimit: String(searchLimit),
   });
-  const response = await fetch(
-    `https://en.wikipedia.org/w/api.php?${params.toString()}`,
-  );
+  const searchUrl = `https://en.wikipedia.org/w/api.php?${params.toString()}`;
+  const response = await cachedPublicResponse(searchUrl, () => fetch(searchUrl, { signal }), signal);
   if (!response.ok) {
     throw new Error(`Wikipedia search failed: ${response.status}`);
   }
 
   const data = await response.json();
   const preferred = normalizeMusicName(preferredTitle || searchTerm);
+  const matchesPreferredTitle = (title) => {
+    const fullTitle = normalizeMusicName(title || "");
+    if (fullTitle === preferred) return true;
+    const disambiguated = (title || "").match(/^(.+?)\s+\(([^()]+)\)\s*$/);
+    return Boolean(
+      disambiguated &&
+      normalizeMusicName(disambiguated[1]) === preferred &&
+      /\b(musician|rapper|singer|songwriter|band|vocalist|producer|composer|dj)\b/i.test(
+        disambiguated[2],
+      ),
+    );
+  };
   const contextWords = contextTerm
     .toLowerCase()
     .split(/\s+/)
@@ -321,7 +382,13 @@ export async function fetchWikipediaSummary(
         (result.snippet || "").replace(/<[^>]*>/g, " "),
       );
       const titleRelevance =
-        title === preferred ? 2 : title.startsWith(preferred) ? 1 : 0;
+        title === preferred
+          ? 2
+          : requireExactTitle
+            ? Number(matchesPreferredTitle(result.title))
+            : title.startsWith(preferred)
+              ? 1
+              : 0;
       const contextRelevance = matchesContext(title)
         ? 4
         : matchesContext(snippet)
@@ -343,16 +410,19 @@ export async function fetchWikipediaSummary(
 
   for (const { result } of candidates) {
     const title = result.title.replace(/ /g, "_");
-    const summaryResponse = await fetch(
-      `https://en.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(title)}`,
-    );
+    const summaryUrl = `https://en.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(title)}`;
+    const summaryResponse = await cachedPublicResponse(summaryUrl, () => fetch(summaryUrl, { signal }), signal);
     if (summaryResponse.status === 404) continue;
     if (!summaryResponse.ok) {
       throw new Error(`Wikipedia summary failed: ${summaryResponse.status}`);
     }
 
     const summary = await summaryResponse.json();
-    if (summary.type === "standard" && summary.extract) {
+    if (
+      summary.type === "standard" &&
+      summary.extract &&
+      (!requireExactTitle || matchesPreferredTitle(summary.title))
+    ) {
       return {
         bio: summary.extract,
         bioSourceUrl: summary.content_urls?.desktop?.page,
@@ -363,7 +433,7 @@ export async function fetchWikipediaSummary(
   return {};
 }
 
-export async function fetchWikipediaArtistSummary(artistName) {
+export async function fetchWikipediaArtistSummary(artistName, { signal } = {}) {
   const artistContext =
     "musician rapper singer songwriter band vocalist producer composer dj";
   const searchNames = [
@@ -383,7 +453,9 @@ export async function fetchWikipediaArtistSummary(artistName) {
         {
           matchAnyContext: true,
           requireContext: true,
+          requireExactTitle: true,
           searchLimit: 20,
+          signal,
         },
       );
       if (details.bio || details.imageUrl) return details;
@@ -405,10 +477,9 @@ export const searchSpotifyItem = async (type, name, artistName, token) => {
       type,
       limit: "10",
     });
-    const response = await fetch(
-      `https://api.spotify.com/v1/search?${params.toString()}`,
-      { headers: { Authorization: `Bearer ${token}` } },
-    );
+    const url = `https://api.spotify.com/v1/search?${params.toString()}`;
+    const response = await cachedPublicResponse(url, () =>
+      fetch(url, { headers: { Authorization: `Bearer ${token}` } }));
     if (!response.ok) return { matched: false, url: fallbackUrl, imageUrl: "" };
 
     const data = await response.json();
@@ -427,10 +498,9 @@ export const searchSpotifyItem = async (type, name, artistName, token) => {
     let artistDetails = null;
     const artistId = match.artists?.[0]?.id;
     if (type === "album" && artistId) {
-      artistDetails = await fetch(
-        `https://api.spotify.com/v1/artists/${encodeURIComponent(artistId)}`,
-        { headers: { Authorization: `Bearer ${token}` } },
-      )
+      const artistUrl = `https://api.spotify.com/v1/artists/${encodeURIComponent(artistId)}`;
+      artistDetails = await cachedPublicResponse(artistUrl, () =>
+        fetch(artistUrl, { headers: { Authorization: `Bearer ${token}` } }))
         .then(async (artistResponse) => {
           if (!artistResponse.ok) {
             console.warn(
@@ -467,9 +537,9 @@ export async function fetchSpotifyAlbumTracks(albumId, token) {
   let nextUrl = `https://api.spotify.com/v1/albums/${encodeURIComponent(albumId)}/tracks?limit=50`;
 
   while (nextUrl) {
-    const response = await fetch(nextUrl, {
+    const response = await cachedPublicResponse(nextUrl, () => fetch(nextUrl, {
       headers: { Authorization: `Bearer ${token}` },
-    });
+    }));
     if (!response.ok) {
       throw new Error(`Spotify album tracks failed: ${response.status}`);
     }
@@ -487,6 +557,7 @@ export async function fetchSpotifyAlbumTracks(albumId, token) {
   }));
 }
 
+// Deezer JSONP requests are serialized and matched to verified artist releases.
 function fetchDeezerJsonp(endpoint, timeoutMs = 10000) {
   return new Promise((resolve, reject) => {
     const callbackName = `__showMeMoreDeezer${Date.now()}${deezerJsonpSequence++}`;
@@ -494,22 +565,28 @@ function fetchDeezerJsonp(endpoint, timeoutMs = 10000) {
     const requestUrl = new URL(endpoint, "https://api.deezer.com");
     let settled = false;
 
-    const cleanup = () => {
+    const cleanup = (timedOut) => {
       clearTimeout(timeoutId);
-      delete window[callbackName];
+      if (timedOut) {
+        window[callbackName] = () => {};
+        setTimeout(() => delete window[callbackName], 30000);
+      } else {
+        delete window[callbackName];
+      }
       script.remove();
     };
     const finish = (error, data) => {
       if (settled) return;
       settled = true;
-      cleanup();
+      cleanup(error?.code === "DEEZER_TIMEOUT");
       if (error) reject(error);
       else resolve(data);
     };
-    const timeoutId = setTimeout(
-      () => finish(new Error("Deezer API request timed out.")),
-      timeoutMs,
-    );
+    const timeoutId = setTimeout(() => {
+      const error = new Error("Deezer API request timed out.");
+      error.code = "DEEZER_TIMEOUT";
+      finish(error);
+    }, timeoutMs);
 
     requestUrl.searchParams.set("output", "jsonp");
     requestUrl.searchParams.set("callback", callbackName);
@@ -517,13 +594,18 @@ function fetchDeezerJsonp(endpoint, timeoutMs = 10000) {
       if (data?.error) {
         const message =
           data.error.message || `error code ${data.error.code || "unknown"}`;
-        finish(new Error(`Deezer API request failed: ${message}`));
+        const error = new Error(`Deezer API request failed: ${message}`);
+        error.code = data.error.code;
+        finish(error);
         return;
       }
       finish(null, data);
     };
-    script.onerror = () =>
-      finish(new Error("Could not load the Deezer API response."));
+    script.onerror = () => {
+      const error = new Error("Could not load the Deezer API response.");
+      error.code = "DEEZER_NETWORK";
+      finish(error);
+    };
     script.src = requestUrl.toString();
     document.head.appendChild(script);
   });
@@ -547,11 +629,46 @@ function processDeezerRequestQueue() {
     return;
   }
 
-  const { endpoint, timeoutMs, resolve, reject } = deezerRequestQueue.shift();
+  const request = deezerRequestQueue.shift();
+  const { endpoint, timeoutMs, resolve, reject } = request;
   deezerActiveRequests += 1;
   deezerNextRequestAt = Date.now() + DEEZER_REQUEST_INTERVAL_MS;
   fetchDeezerJsonp(endpoint, timeoutMs)
-    .then(resolve, reject)
+    .then((data) => {
+      deezerConsecutiveFailures = 0;
+      resolve(data);
+    }, (error) => {
+      if (
+        Number(error.code) === 4 &&
+        request.attempt < DEEZER_MAX_RATE_LIMIT_RETRIES
+      ) {
+        const retryDelay = 2000 * 2 ** request.attempt;
+        console.warn(
+          `Deezer rate limit reached; retrying in ${retryDelay / 1000}s.`,
+          error,
+        );
+        deezerNextRequestAt = Math.max(
+          deezerNextRequestAt,
+          Date.now() + retryDelay,
+        );
+        deezerRequestQueue.unshift({ ...request, attempt: request.attempt + 1 });
+      } else {
+        const unavailable =
+          Number(error.code) === 4 ||
+          (["DEEZER_TIMEOUT", "DEEZER_NETWORK"].includes(error.code) &&
+            ++deezerConsecutiveFailures >= 2);
+        if (unavailable) {
+          deezerUnavailableUntil = Date.now() + DEEZER_FAILURE_COOLDOWN_MS;
+          deezerConsecutiveFailures = 0;
+          console.warn("Deezer is temporarily unavailable; pausing requests.", error);
+          const pending = deezerRequestQueue.splice(0);
+          pending.forEach(({ reject: rejectPending }) =>
+            rejectPending(new Error("Deezer is temporarily unavailable; try again shortly.")),
+          );
+        }
+        reject(error);
+      }
+    })
     .finally(() => {
       deezerActiveRequests -= 1;
       processDeezerRequestQueue();
@@ -560,27 +677,133 @@ function processDeezerRequestQueue() {
 }
 
 function queueDeezerJsonp(endpoint, timeoutMs) {
+  return cachedCatalogValue(
+    `deezer:${endpoint}`,
+    () => requestDeezerJsonp(endpoint, timeoutMs),
+    { validate: (data) => data && typeof data === "object" && !data.error && Array.isArray(data.data) },
+  );
+}
+
+function requestDeezerJsonp(endpoint, timeoutMs) {
+  if (Date.now() < deezerUnavailableUntil) {
+    return Promise.reject(
+      new Error("Deezer is temporarily unavailable; try again shortly."),
+    );
+  }
   return new Promise((resolve, reject) => {
-    deezerRequestQueue.push({ endpoint, timeoutMs, resolve, reject });
+    deezerRequestQueue.push({ endpoint, timeoutMs, resolve, reject, attempt: 0 });
     processDeezerRequestQueue();
   });
 }
 
-export async function fetchDeezerArtistImage(artistName) {
-  if (!artistName) return "";
-
-  const cacheKey = normalizeMusicName(artistName);
-  if (!deezerArtistImageCache.has(cacheKey)) {
+function searchDeezerArtists(artistName) {
+  const key = artistName.trim().toLowerCase();
+  if (!deezerArtistSearchCache.has(key)) {
     const request = queueDeezerJsonp(
       `/search/artist?q=${encodeURIComponent(artistName)}&limit=10`,
-      4000,
-    )
-      .then((searchResults) => {
-        const artist = searchResults.data?.find(
-          (candidate) =>
-            candidate.name &&
-            normalizeMusicName(candidate.name) === cacheKey,
-        );
+      6000,
+    ).catch((error) => {
+      deezerArtistSearchCache.delete(key);
+      throw error;
+    });
+    deezerArtistSearchCache.set(key, request);
+  }
+  return deezerArtistSearchCache.get(key);
+}
+
+function getDeezerArtistAlbums(artistId) {
+  const key = String(artistId);
+  if (!deezerArtistAlbumsCache.has(key)) {
+    const request = queueDeezerJsonp(
+      `/artist/${encodeURIComponent(artistId)}/albums?limit=100`,
+      6000,
+    ).catch((error) => {
+      deezerArtistAlbumsCache.delete(key);
+      throw error;
+    });
+    deezerArtistAlbumsCache.set(key, request);
+  }
+  return deezerArtistAlbumsCache.get(key);
+}
+
+function getDeezerArtistCandidates(searchResults, artistName) {
+  const cacheKey = normalizeMusicName(artistName);
+  const matchingArtists = (searchResults.data || []).filter(
+    (candidate) =>
+      candidate.name && normalizeMusicName(candidate.name) === cacheKey,
+  );
+  const exactNameMatches = matchingArtists.filter(
+    (candidate) =>
+      candidate.name.trim().toLowerCase() === artistName.trim().toLowerCase(),
+  );
+  return exactNameMatches.length ? exactNameMatches : matchingArtists;
+}
+
+async function findDeezerArtistByReleases(candidates, artistId) {
+  if (
+    !artistId ||
+    candidates.length === 0 ||
+    candidates.length > DEEZER_MAX_AMBIGUOUS_ARTISTS
+  ) return null;
+
+  const releases = await lookupItunes(artistId, "album", { limit: 200 });
+  const releaseKeys = new Set(
+    releases
+      .filter(
+        (release) =>
+          release.wrapperType === "collection" &&
+          String(release.artistId) === String(artistId) &&
+          Number(release.trackCount) > 1 &&
+          release.collectionName &&
+          /^\d{4}-\d{2}-\d{2}/.test(release.releaseDate || ""),
+      )
+      .map(
+        (release) =>
+          `${normalizeMusicName(release.collectionName)}:${release.releaseDate.slice(0, 10)}`,
+      ),
+  );
+  if (releaseKeys.size < 2) return null;
+
+  const matches = await Promise.all(
+    candidates.map(async (candidate) => {
+      if (!candidate.id) return null;
+      const albums = await getDeezerArtistAlbums(candidate.id);
+      const matchingReleases = new Set(
+        (albums.data || [])
+          .filter(
+            (album) =>
+              ["album", "ep"].includes(album.record_type) &&
+              album.title &&
+              /^\d{4}-\d{2}-\d{2}$/.test(album.release_date || ""),
+          )
+          .map(
+            (album) =>
+              `${normalizeMusicName(album.title)}:${album.release_date}`,
+          )
+          .filter((key) => releaseKeys.has(key)),
+      );
+      return matchingReleases.size >= 2 ? candidate : null;
+    }),
+  );
+  const verified = matches.filter(Boolean);
+  return verified.length === 1 ? verified[0] : null;
+}
+
+export async function fetchDeezerArtistImage(
+  artistName,
+  artistId = null,
+  requireVerifiedIdentity = false,
+) {
+  if (!artistName) return "";
+
+  const cacheKey = `${artistName.trim().toLowerCase()}::${artistId || ""}::${requireVerifiedIdentity}`;
+  if (!deezerArtistImageCache.has(cacheKey)) {
+    const request = searchDeezerArtists(artistName)
+      .then(async (searchResults) => {
+        const candidates = getDeezerArtistCandidates(searchResults, artistName);
+        const artist = candidates.length === 1 && !requireVerifiedIdentity
+          ? candidates[0]
+          : await findDeezerArtistByReleases(candidates, artistId);
         const imageUrls = [
           artist?.picture_xl,
           artist?.picture_big,
@@ -606,18 +829,12 @@ export async function fetchDeezerArtistImage(artistName) {
 }
 
 export async function fetchDeezerRelatedArtists(artistName) {
-  const cacheKey = normalizeMusicName(artistName);
+  const cacheKey = artistName.trim().toLowerCase();
   if (!deezerRelatedArtistCache.has(cacheKey)) {
     const request = (async () => {
-      const searchResults = await queueDeezerJsonp(
-        `/search/artist?q=${encodeURIComponent(artistName)}&limit=10`,
-      );
-      const artist = searchResults.data?.find(
-        (candidate) =>
-          candidate.name &&
-          normalizeMusicName(candidate.name) ===
-            normalizeMusicName(artistName),
-      );
+      const searchResults = await searchDeezerArtists(artistName);
+      const candidates = getDeezerArtistCandidates(searchResults, artistName);
+      const artist = candidates.length === 1 ? candidates[0] : null;
       if (!artist?.id) return [];
 
       const relatedResults = await queueDeezerJsonp(
@@ -640,7 +857,7 @@ export async function fetchDeezerRelatedArtists(artistName) {
   return deezerRelatedArtistCache.get(cacheKey);
 }
 
-// Search an exact release group so the returned tags describe this album, not just its artist.
+// MusicBrainz release tags and recording credits use exact identity checks.
 export async function fetchMusicBrainzAlbumTags(albumName, artistName) {
   if (!albumName || !artistName) return [];
 

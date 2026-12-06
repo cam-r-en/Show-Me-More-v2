@@ -4,6 +4,90 @@
   text-align: center;
 }
 
+/* Book type switcher and shelf cards */
+.categorySection.booksSection {
+  --book-accent: #f4cf55;
+  --section-accent: var(--book-accent);
+}
+
+.categorySection.booksSection--comics { --book-accent: #c18af1; }
+.categorySection.booksSection--manga { --book-accent: #f28cb9; }
+
+.booksSection .categoryEyebrow {
+  color: var(--book-accent);
+}
+
+.booksSection .categoryIntro::after {
+  display: none;
+}
+
+.booksSwitcher {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 8px;
+  margin-top: 16px;
+}
+
+.booksSwitcher h3 {
+  min-width: 0;
+  font-size: clamp(1.05rem, 1.5vw, 1.3rem);
+  line-height: 1.2;
+  overflow-wrap: anywhere;
+}
+
+.booksSwitcher button {
+  display: grid;
+  width: 30px;
+  height: 30px;
+  flex: 0 0 30px;
+  place-items: center;
+  border: 1px solid var(--book-accent);
+  border-radius: 50%;
+  background: #171b18;
+  color: white;
+  cursor: pointer;
+}
+
+.booksSwitcher button:hover,
+.booksSwitcher button:focus-visible {
+  background: var(--book-accent);
+  color: #141414;
+}
+
+.bookHomeCard {
+  width: 100%;
+  flex: 1;
+}
+
+.bookHomeEntry {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+}
+
+.bookHomeCard .cardImage {
+  object-fit: contain;
+  background: #0c100d;
+}
+
+.bookHomeCard:not(.bookHomeCard--author) .cardImage {
+  height: auto;
+  aspect-ratio: auto;
+  flex-shrink: 0;
+}
+
+.bookHomeCard--author .cardImage {
+  object-fit: cover;
+}
+
+.bookImageStatus {
+  margin: 0;
+  color: #aeb8af;
+  font-family: "Roboto", sans-serif;
+  text-align: center;
+}
+
 .categoryTitle,
 .subcategoryTitle {
   margin: 0;
@@ -104,6 +188,7 @@
   }
 }
 
+/* Header, hero, and introductory video */
 .welcome-tab {
   position: sticky;
   top: 0;
@@ -387,6 +472,7 @@
   --section-accent: #6886ff;
 }
 
+/* Featured music and game carousels */
 .featuredSection {
   --section-accent: #45b85c;
   display: grid;
@@ -410,6 +496,13 @@
 .featured-games {
   --section-accent: #6886ff;
 }
+
+.featured-books {
+  --book-accent: #f4cf55;
+  --section-accent: var(--book-accent);
+}
+.featured-books--comics { --book-accent: #c18af1; }
+.featured-books--manga { --book-accent: #f28cb9; }
 
 .featuredIntro {
   align-self: stretch;
@@ -445,19 +538,20 @@
 
 .featuredContent {
   min-width: 0;
+  overflow-x: clip;
 }
 
-.featuredRows {
-  display: grid;
-  gap: clamp(18px, 2vw, 28px);
-}
-
-.featuredMobileCarousel {
-  display: none;
+.featuredCarousel {
   min-width: 0;
 }
 
-.featuredMobileNavHeading {
+.subcategoryTag.featuredNav {
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 0;
+}
+
+.featuredNavHeading {
   display: flex;
   min-width: 0;
   flex-direction: column;
@@ -465,12 +559,20 @@
   gap: 4px;
 }
 
-.featuredMobilePosition {
+.featuredNav .subcategoryTitle {
+  max-width: 100%;
+  margin: 0;
+  font-size: clamp(0.85rem, 2vw, 1.15rem);
+  overflow-wrap: anywhere;
+  text-align: center;
+}
+
+.featuredPosition {
   color: #aeb8af;
   font-size: 0.7rem;
 }
 
-.featuredMobileDescription {
+.featuredRowDescription {
   margin: 10px 0;
   color: #aeb8af;
   font-size: 0.8rem;
@@ -478,7 +580,7 @@
   text-align: center;
 }
 
-.featuredMobileRow {
+.featuredActiveRow {
   padding-top: 2px;
 }
 
@@ -486,45 +588,52 @@
   min-width: 0;
 }
 
-.featuredRowHeading {
+.featuredCardCarousel {
   display: flex;
-  justify-content: space-between;
   align-items: center;
-  gap: 12px;
-  margin-bottom: 10px;
+  gap: 8px;
+  min-width: 0;
 }
 
-.featuredRowHeading h3 {
-  margin: 0;
-  color: color-mix(in srgb, var(--section-accent) 70%, white);
-  font-family: "Righteous", cursive, sans-serif;
-  font-size: clamp(1rem, 1.7vw, 1.2rem);
-}
-
-.featuredRowHeading p {
-  margin: 4px 0 0;
-  color: #aeb8af;
-  font-size: 0.8rem;
-  line-height: 1.4;
-}
-
-.featuredRowCount {
-  display: grid;
-  width: 28px;
-  height: 28px;
-  flex: 0 0 28px;
-  place-items: center;
+.featuredScrollButton {
+  width: 32px;
+  height: 40px;
+  flex: 0 0 32px;
   border: 1px solid color-mix(in srgb, var(--section-accent) 45%, transparent);
-  border-radius: 50%;
+  border-radius: 8px;
+  background: #19211b;
   color: #e7eee8;
-  font-size: 0.75rem;
+  font: inherit;
+  cursor: pointer;
+}
+
+.featuredScrollButton:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+.featuredScrollButton:focus-visible {
+  outline: 3px solid var(--section-accent);
+  outline-offset: 2px;
 }
 
 .featuredGrid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 112px), 1fr));
+  min-width: 0;
+  flex: 1;
+  grid-auto-columns: clamp(100px, 11vw, 132px);
+  grid-auto-flow: column;
   align-items: stretch;
   gap: clamp(8px, 1vw, 14px);
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scroll-snap-type: x proximity;
+  scrollbar-width: thin;
+  padding: 4px 2px 8px;
+}
+
+.featuredGrid .featuredCard {
+  scroll-snap-align: start;
 }
 
 .featuredCard {
@@ -567,6 +676,13 @@
   border-radius: 7px;
   object-fit: cover;
   object-position: center;
+}
+
+.featuredCard--book img {
+  height: auto;
+  aspect-ratio: auto;
+  flex-shrink: 0;
+  object-fit: contain;
 }
 
 .featuredCardKind {
@@ -612,6 +728,7 @@
   font-size: 0.85rem;
 }
 
+/* Shared category tabs and card grids */
 .categoryIntro {
   align-self: stretch;
   padding: 10px 0;
@@ -636,7 +753,8 @@
   line-height: 1.6;
 }
 
-.categoryIntro::after {
+.categoryIntro::after,
+.bookIntroDivider {
   display: block;
   width: 48px;
   height: 3px;
@@ -710,6 +828,14 @@
   max-width: none;
   margin: 0 auto;
   justify-content: center;
+}
+
+.homeContentError {
+  grid-column: 1 / -1;
+}
+
+.homeContentError > p {
+  color: #aeb8af;
 }
 
 .displayList > p {
@@ -815,6 +941,7 @@
   }
 }
 
+/* Responsive home layout and reduced motion */
 @media (max-width: 800px) {
   .bg-video {
     filter: brightness(0.58);
@@ -856,29 +983,8 @@
     gap: 18px;
   }
 
-  .featuredDesktopRows {
-    display: none;
-  }
-
-  .featuredMobileCarousel {
-    display: block;
-  }
-
-  .featuredMobileNav {
-    justify-content: space-between;
-    gap: 10px;
-    margin-bottom: 0;
-  }
-
-  .featuredMobileNav .subcategoryTitle {
-    max-width: 100%;
-    font-size: clamp(0.85rem, 3vw, 1.05rem);
-    overflow-wrap: anywhere;
-    text-align: center;
-  }
-
   .featuredGrid {
-    grid-template-columns: repeat(auto-fit, minmax(min(100%, 92px), 1fr));
+    grid-auto-columns: 102px;
     gap: 7px;
   }
 
@@ -919,8 +1025,13 @@
     margin: 10px auto 0;
   }
 
-  .categoryIntro::after {
+  .categoryIntro::after,
+  .bookIntroDivider {
     margin: 16px auto 0;
+  }
+
+  .booksSwitcher {
+    justify-content: center;
   }
 
   .subcategoriesWrapper {
@@ -1058,4 +1169,5 @@
   .smm-divider-line::after {
     display: none;
   }
+
 }

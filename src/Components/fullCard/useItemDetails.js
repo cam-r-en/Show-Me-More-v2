@@ -2,7 +2,13 @@ import { useState, useEffect } from "react";
 import {
   fetchGameSeriesResults,
   fetchPopularConsoleExclusives,
-} from "../itemResults/gameResults.js";
+  rawgFetch,
+} from "../itemResults/games/gameResults.js";
+import { findBookAuthors, bookAuthorsWithImages, fetchBookResults, fetchBookSeriesPreview } from "../itemResults/books/bookResults.js";
+import { findMangaAuthors, fetchMangaAuthorDetails, fetchMangaDetails, fetchMangaSeriesPreview } from "../itemResults/books/mangaResults.js";
+import { authorsWithImages } from "../itemResults/books/authorImages.js";
+import { fetchBookAuthorDetails, fetchBookDetails } from "./books/bookDetails.js";
+import { fetchAuthorBiography } from "./books/authorBiography.js";
 import {
   formatArtistDisplayName,
   getSpotifyAccessToken,
@@ -17,7 +23,7 @@ import {
   lookupItunes,
   searchItunes as searchItunesPage,
   searchSpotifyItem,
-} from "./mediaAPI.js";
+} from "./music/mediaAPI.js";
 import {
   isSingleMusicRelease,
   isNonStandardAlbumTitle,
@@ -26,8 +32,6 @@ import {
   parseTrackCredits,
   splitArtistCredits,
 } from "./utility.js";
-
-const RAWG_API_KEY = import.meta.env.VITE_RAWG_API_KEY;
 
 // Keep umbrella-genre descriptions broad when Wikipedia search resolves to a narrower genre.
 const musicGenreDescriptions = {
@@ -198,19 +202,21 @@ function getAlbumTrack(track, albumArtist) {
 
 // Load provider-specific details for the selected item, then return one
 // display-ready object that the modal can render consistently.
-export function useItemDetails(item) {
+export function useItemDetails(item, retryVersion = 0) {
   const [extraDetails, setExtraDetails] = useState(null);
   const [loadedItemIdentity, setLoadedItemIdentity] = useState(null);
   // Tag fetched data with the selected item so an old request cannot leak into a new modal.
   const itemIdentity = item
     ? `${item.type || item.mediaType || ""}:${item.id ?? item.slug ?? item.name ?? item.title}`
     : null;
+  const loadIdentity = `${itemIdentity}:${retryVersion}`;
 
   useEffect(() => {
     // Prevent an older request from updating state after the item changes or modal closes.
     let isMounted = true;
     if (!item) return;
     const pendingRequests = [];
+    const bookController = new AbortController();
     const updateExtraDetails = (details) => {
       if (!isMounted) return;
       setExtraDetails((previous) => ({
@@ -232,12 +238,91 @@ export function useItemDetails(item) {
       else resolvedType = "artist";
     }
 
-    // RAWG is the source of detailed game metadata.
-    if (resolvedType === "game") {
+    // Books: resolve author identity, shelf previews, and provider-specific details.
+    if (resolvedType === "book-author") {
+      pendingRequests.push(
+        (async () => {
+          updateExtraDetails({ bookDetailErrors: [] });
+          const candidates = item.authorKey
+            ? [item]
+            : item.bookType === "manga"
+              ? await findMangaAuthors(itemName, { signal: bookController.signal, limit: 25 })
+              : await findBookAuthors(itemName, item.bookType, { signal: bookController.signal, limit: 30 });
+          const matches = item.authorKey
+            ? candidates
+            : item.bookType === "manga"
+              ? await authorsWithImages(candidates, { signal: bookController.signal })
+              : await bookAuthorsWithImages(candidates, { signal: bookController.signal });
+          if (!matches.length) {
+            throw new Error(candidates.length
+              ? `No matching author for "${itemName}" has a loadable photo.`
+              : `No author match found for "${itemName}".`);
+          }
+          if (matches.length > 1) {
+            updateExtraDetails({ bookAuthorMatches: matches, bookAuthorWorks: [], bookAuthorResolved: null });
+            return;
+          }
+          updateExtraDetails({ bookAuthorResolved: matches[0], bookAuthorMatches: [] });
+          const details = matches[0].provider === "anilist"
+            ? await fetchMangaAuthorDetails(matches[0], { signal: bookController.signal })
+            : await fetchBookAuthorDetails(matches[0], { signal: bookController.signal });
+          updateExtraDetails({ ...details, bookAuthorInfo: { ...details.bookAuthorInfo, bio: "" } });
+          const biography = await fetchAuthorBiography(matches[0], details, { signal: bookController.signal });
+          updateExtraDetails({
+            bookAuthorInfo: { ...details.bookAuthorInfo, bio: biography.bio },
+            bioSourceUrl: biography.bioSourceUrl,
+            bioSourceLabel: biography.bioSourceLabel,
+            bookDetailErrors: [...details.bookDetailErrors, ...(biography.biographyError ? [biography.biographyError] : [])],
+          });
+        })().catch((error) => {
+          if (!bookController.signal.aborted) {
+            updateExtraDetails({ bookDetailErrors: [error.message] });
+          }
+        }),
+      );
+    } else if (resolvedType === "book" && item.shelf === "genres") {
+      pendingRequests.push(
+        (async () => {
+          updateExtraDetails({ bookDetailErrors: [] });
+          const [group] = await fetchBookResults({ bookType: item.bookType, genres: [itemName] }, { signal: bookController.signal });
+          updateExtraDetails({ bookGenrePreview: group.items.slice(0, 6) });
+        })().catch((error) => {
+          if (!bookController.signal.aborted) updateExtraDetails({ bookDetailErrors: [error.message] });
+        }),
+      );
+    } else if (resolvedType === "book" && item.shelf === "series") {
+      pendingRequests.push(
+        (async () => {
+          updateExtraDetails({ bookDetailErrors: [] });
+          const books = item.bookType === "manga"
+            ? await fetchMangaSeriesPreview(itemName, { signal: bookController.signal })
+            : await fetchBookSeriesPreview(item.bookType, itemName, { signal: bookController.signal });
+          updateExtraDetails({ bookSeriesPreview: books });
+        })().catch((error) => {
+          if (!bookController.signal.aborted) {
+            updateExtraDetails({ bookDetailErrors: [error.message] });
+          }
+        }),
+      );
+    } else if (resolvedType === "book" && !item.shelf) {
+      pendingRequests.push(
+        (async () => {
+          updateExtraDetails({ bookDetailErrors: [] });
+          const details = item.provider === "anilist"
+            ? await fetchMangaDetails(item, { signal: bookController.signal })
+            : await fetchBookDetails(item, { signal: bookController.signal });
+          updateExtraDetails(details);
+        })().catch((error) => {
+          if (!bookController.signal.aborted) {
+            updateExtraDetails({ bookDetailErrors: [error.message] });
+          }
+        }),
+      );
+    // Games: load RAWG metadata, series entries, and console exclusives.
+    } else if (resolvedType === "game") {
       const gameSlug = item.slug || itemName.toLowerCase().replace(/[^a-z0-9]+/g, "-");
       pendingRequests.push(
-        fetch(`https://api.rawg.io/api/games/${encodeURIComponent(gameSlug)}?key=${RAWG_API_KEY}`)
-          .then((res) => res.json())
+        rawgFetch(`/games/${encodeURIComponent(gameSlug)}`)
           .then((game) => {
             if (!isMounted || !game?.id) return;
             updateExtraDetails({
@@ -291,7 +376,7 @@ export function useItemDetails(item) {
           ).then((details) => updateExtraDetails(details)),
         );
       }
-    // iTunes supplies album metadata; Wikipedia supplies a linked description.
+    // Music: load song credits and metadata before the album and artist branches.
     } else if (resolvedType === "song") {
       const artistName =
         item.artist || item.artistName || item.subtitle || "";
@@ -634,22 +719,31 @@ export function useItemDetails(item) {
                 "Error fetching artist metadata:",
                 [],
               ),
-          withLoggedFallback(
-            fetchWikipediaArtistSummary(formatArtistDisplayName(itemName)),
-            "Error fetching artist description:",
-            {},
-          ),
-          withLoggedFallback(
-            fetchMusicBrainzArtistLabels(formatArtistDisplayName(itemName)),
-            "Error fetching artist labels from MusicBrainz:",
-            [],
-          ),
+          item.artistNameAmbiguous
+            ? Promise.resolve({})
+            : withLoggedFallback(
+                fetchWikipediaArtistSummary(formatArtistDisplayName(itemName)),
+                "Error fetching artist description:",
+                {},
+              ),
+          item.artistNameAmbiguous
+            ? Promise.resolve([])
+            : withLoggedFallback(
+                fetchMusicBrainzArtistLabels(formatArtistDisplayName(itemName)),
+                "Error fetching artist labels from MusicBrainz:",
+                [],
+              ),
         ]).then(async ([artists, wikiDetails, labels]) => {
         if (!isMounted) return;
-        const artist =
-          artists.find((candidate) =>
-            matchesArtist(candidate.artistName, artistLookupName),
-          ) || artists[0];
+        const matchingArtists = artists.filter((candidate) =>
+          matchesArtist(candidate.artistName, artistLookupName),
+        );
+        if (matchingArtists.length > 1) {
+          console.warn(
+            `Multiple iTunes artists match "${artistLookupName}"; select a specific artist to see their releases.`,
+          );
+        }
+        const artist = matchingArtists.length === 1 ? matchingArtists[0] : null;
         const [artistSongs, artistAlbums] = await Promise.all([
           artist?.artistId
             ? withLoggedFallback(
@@ -673,7 +767,7 @@ export function useItemDetails(item) {
           (album) => album.wrapperType === "collection",
         );
         const [searchedSongs, searchedAlbums] =
-          listedSongs.length && listedAlbums.length
+          !artist?.artistId || (listedSongs.length && listedAlbums.length)
             ? [[], []]
             : await Promise.all([
                 listedSongs.length
@@ -694,12 +788,16 @@ export function useItemDetails(item) {
         const songs = listedSongs.length
           ? listedSongs
           : searchedSongs.filter((track) =>
-              matchesArtistCredit(track.artistName, artistLookupName),
+              matchesArtistCredit(track.artistName, artistLookupName) &&
+              artist?.artistId &&
+              String(track.artistId) === String(artist.artistId),
             );
         const albums = listedAlbums.length
           ? listedAlbums
           : searchedAlbums.filter((album) =>
-              matchesArtistCredit(album.artistName, artistLookupName),
+              matchesArtistCredit(album.artistName, artistLookupName) &&
+              artist?.artistId &&
+              String(album.artistId) === String(artist.artistId),
             );
         const seenTracks = new Set();
         const topTracks = songs
@@ -798,31 +896,45 @@ export function useItemDetails(item) {
         }
       });
       if (isMounted) {
-        setLoadedItemIdentity(itemIdentity);
+        setLoadedItemIdentity(loadIdentity);
       }
     });
 
     return () => {
       isMounted = false;
+      bookController.abort();
     };
-  }, [item, itemIdentity]);
+  }, [item, itemIdentity, loadIdentity]);
 
   if (!item) return null;
   const currentExtraDetails =
     extraDetails?.itemIdentity === itemIdentity ? extraDetails : null;
-  const isLoading = loadedItemIdentity !== itemIdentity;
+  const isLoading = loadedItemIdentity !== loadIdentity;
 
   // Preserve fields already on the item while letting fetched values fill in gaps.
   // Featured lists default to empty until this item's own requests finish.
   return {
     displayItem: {
       ...item,
+      ...(currentExtraDetails?.bookAuthorResolved || {}),
+      ...(currentExtraDetails?.bookAuthorInfo || {}),
+      bookAuthorMatches: currentExtraDetails?.bookAuthorMatches || [],
+      bookAuthorWorks: currentExtraDetails?.bookAuthorWorks || [],
+      bookAuthors: currentExtraDetails?.bookAuthors || [],
+      bookGenrePreview: currentExtraDetails?.bookGenrePreview || [],
+      bookSeriesPreview: currentExtraDetails?.bookSeriesPreview || [],
+      bookSeries: currentExtraDetails?.bookSeries || { name: "", books: [] },
+      bookEdition: currentExtraDetails?.bookEdition || null,
+      mangaDetails: currentExtraDetails?.mangaDetails || null,
+      bookDetailErrors: currentExtraDetails?.bookDetailErrors || [],
+      author: item.author || currentExtraDetails?.bookAuthors?.map((author) => author.name).join(", "),
       genres: currentExtraDetails?.tags?.length > 0 ? currentExtraDetails.tags : item.genres,
       tags: currentExtraDetails?.tags?.length > 0 ? currentExtraDetails.tags : item.tags,
       followers: currentExtraDetails?.followers || item.followers,
       metricsCount: currentExtraDetails?.metricsCount || item.metricsCount,
-      bio: currentExtraDetails?.bio || item.summary || item.description || item.bio,
+      bio: currentExtraDetails?.bookAuthorInfo?.bio || currentExtraDetails?.bookDescription || currentExtraDetails?.bio || item.summary || item.description || item.bio,
       bioSourceUrl: currentExtraDetails?.bioSourceUrl || item.bioSourceUrl,
+      bioSourceLabel: currentExtraDetails?.bioSourceLabel || item.bioSourceLabel,
       topTracks: currentExtraDetails?.topTracks || [],
       topAlbums: currentExtraDetails?.topAlbums || [],
       seriesGames: currentExtraDetails?.seriesGames || [],

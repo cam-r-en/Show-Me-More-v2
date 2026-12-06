@@ -1,9 +1,11 @@
-import { FALLBACK_GAME_IMAGE } from "../itemResults/gameResults.js";
+import { FALLBACK_GAME_IMAGE } from "../itemResults/games/gameResults.js";
 import {
   formatTrackDuration,
+  getFallbackItemImage,
   getHighResolutionArtworkUrl,
 } from "./utility.js";
-import MusicProviderLink from "./MusicProviderLink.jsx";
+import MusicProviderLink from "./music/MusicProviderLink.jsx";
+import BookProviderLink from "./books/BookProviderLink.jsx";
 
 const defaultSongCover = `${import.meta.env.BASE_URL}imgs/Default%20%5BSongs%5D.png`;
 
@@ -122,6 +124,54 @@ export function FeaturedContent({ displayItem, onOpenItem }) {
     }
   }
 
+  if (displayItem.type === "book-author") {
+    if (displayItem.bookAuthorMatches.length > 0) {
+      sections.push({
+        title: "Matching authors (select one)",
+        itemType: "book-author",
+        items: displayItem.bookAuthorMatches,
+      });
+    }
+    if (displayItem.bookAuthorWorks.length > 0) {
+      sections.push({
+        title: "Works by this author",
+        itemType: "book",
+        items: displayItem.bookAuthorWorks,
+      });
+    }
+  }
+
+  if (displayItem.type === "book") {
+    if (displayItem.bookGenrePreview.length > 0) {
+      sections.push({
+        title: `Explore ${displayItem.name}`,
+        itemType: "book",
+        items: displayItem.bookGenrePreview,
+      });
+    }
+    if (displayItem.bookSeriesPreview.length > 0) {
+      sections.push({
+        title: "Matching series or character titles",
+        itemType: "book",
+        items: displayItem.bookSeriesPreview,
+      });
+    }
+    if (displayItem.bookAuthors.length > 0) {
+      sections.push({
+        title: "Authors",
+        itemType: "book-author",
+        items: displayItem.bookAuthors,
+      });
+    }
+    if (displayItem.bookSeries.books.length > 0) {
+      sections.push({
+        title: `More from ${displayItem.bookSeries.name || "this series"}`,
+        itemType: "book",
+        items: displayItem.bookSeries.books,
+      });
+    }
+  }
+
   // The game-series endpoint is filtered before these entries reach the modal.
   if (displayItem.type === "game" && displayItem.seriesGames.length > 0) {
     sections.push({
@@ -156,6 +206,8 @@ export function FeaturedContent({ displayItem, onOpenItem }) {
                 entry.imageUrl ||
                   (entry.type === "game" || itemType === "game"
                     ? FALLBACK_GAME_IMAGE
+                    : ["book", "book-author"].includes(itemType)
+                      ? getFallbackItemImage({ type: itemType })
                     : ""),
               );
               const childItem = {
@@ -194,9 +246,15 @@ export function FeaturedContent({ displayItem, onOpenItem }) {
                       <img
                         src={imageUrl || defaultSongCover}
                         alt=""
-                        className={!imageUrl ? "modal-cover-placeholder" : ""}
+                        className={itemType === "book" ? "modal-featured-book-cover" : !imageUrl ? "modal-cover-placeholder" : ""}
                         loading="lazy"
                         decoding="async"
+                        onError={(event) => {
+                          if (["book", "book-author"].includes(itemType)) {
+                            event.currentTarget.onerror = null;
+                            event.currentTarget.src = getFallbackItemImage({ type: itemType });
+                          }
+                        }}
                       />
                     )}
                     <span className={titleClassName}>{childItem.name}</span>
@@ -319,6 +377,9 @@ export function ModalActions({ externalUrl, onNavigate, displayItem }) {
             See More ↗
           </a>
         )
+      )}
+      {displayItem?.type === "book" && !displayItem.shelf && itemName && (
+        <BookProviderLink item={displayItem} />
       )}
       <button className="modal-action-btn" onClick={onNavigate}>
         See Similar Results →

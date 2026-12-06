@@ -1,0 +1,24 @@
+.book-provider-trigger {
+  font: inherit;
+  cursor: pointer;
+}
+
+.book-provider-dialog {
+  border-color: rgba(235, 193, 91, 0.5);
+  background: linear-gradient(145deg, #211c11, #0e0c09 78%);
+}
+
+.book-provider-dialog .music-provider-eyebrow {
+  color: #f0d483;
+}
+
+.book-provider-option {
+  --provider-accent: #e7c56e;
+}
+
+.book-provider-option small {
+  display: block;
+  margin-top: 3px;
+  color: #ddd2ba;
+  font-weight: 400;
+}

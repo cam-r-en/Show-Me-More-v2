@@ -1,0 +1,11 @@
+.book-photo-credit {
+  display: block;
+  color: #b7c2b9;
+  font: 0.7rem/1.35 "Roboto", sans-serif;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+
+.book-photo-credit a {
+  color: inherit;
+}

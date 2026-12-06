@@ -1,8 +1,10 @@
-import { FALLBACK_GAME_IMAGE } from "../itemResults/gameResults.js";
+import { FALLBACK_GAME_IMAGE } from "../itemResults/games/gameResults.js";
 
 const FALLBACK_ALBUM_IMAGE = `${import.meta.env.BASE_URL}imgs/Default%20%5BAlbums%5D.png`;
 const FALLBACK_ARTIST_IMAGE = `${import.meta.env.BASE_URL}imgs/Default%20%5BArtists%5D.png`;
 const FALLBACK_SONG_IMAGE = `${import.meta.env.BASE_URL}imgs/Default%20%5BSongs%5D.png`;
+const FALLBACK_BOOK_IMAGE = `${import.meta.env.BASE_URL}imgs/Books/Default%20%5BBooks%5D.png`;
+const FALLBACK_BOOK_AUTHOR_IMAGE = `${import.meta.env.BASE_URL}imgs/Books/Default%20%5BAuthors%5D.png`;
 
 // Ignore punctuation and letter case when comparing provider search results.
 export const normalizeMusicName = (name) =>
@@ -92,7 +94,9 @@ export const getFallbackItemImage = (item) => {
   const type = (item?.type || item?.mediaType || "").toLowerCase();
   if (type === "game") return FALLBACK_GAME_IMAGE;
   if (type === "artist") return FALLBACK_ARTIST_IMAGE;
+  if (type === "book-author") return FALLBACK_BOOK_AUTHOR_IMAGE;
   if (type === "song") return FALLBACK_SONG_IMAGE;
+  if (type === "book") return FALLBACK_BOOK_IMAGE;
   return FALLBACK_ALBUM_IMAGE;
 };
 
@@ -242,6 +246,24 @@ export const getItemDetails = (item) => {
               : "Creator";
     addDetail(creatorLabel, creator);
   }
+  if (item.type === "book-author" && item.birthDate) {
+    addDetail("Born", formatDisplayDate(item.birthDate));
+  }
+  if (item.type === "book-author") {
+    addDetail("Died", item.deathDate ? formatDisplayDate(item.deathDate) : "");
+    addDetail(item.provider === "anilist" ? "Native name" : "Full name", item.personalName);
+  }
+  if (item.type === "book") {
+    addDetail("Series", item.bookSeries?.name);
+    addDetail("Catalog edition", item.bookEdition?.title);
+    addDetail("Edition publisher", item.bookEdition?.publisher);
+    addDetail("Edition published", item.bookEdition?.publishDate);
+    addDetail("Edition pages", item.bookEdition?.pages);
+    addDetail("Edition credits", item.bookEdition?.credits?.join(", "));
+    addDetail("Volumes", item.mangaDetails?.volumes);
+    addDetail("Chapters", item.mangaDetails?.chapters);
+    addDetail("Status", item.mangaDetails?.status?.replace(/_/g, " ").toLowerCase());
+  }
 
   // Genre cards already identify their own genre in the title, so don't repeat it.
   const activeGenres = item.genres?.length > 0 ? item.genres : item.tags;
@@ -277,10 +299,10 @@ export const getItemDetails = (item) => {
     addDetail("Platforms", item.platforms);
   }
 
-  if (item.releaseDate || item.year || item.released) {
+  if (item.mangaDetails?.releaseDate || item.releaseDate || item.year || item.released) {
     addDetail(
       "Released",
-      formatDisplayDate(item.releaseDate || item.year || item.released),
+      formatDisplayDate(item.mangaDetails?.releaseDate || item.releaseDate || item.year || item.released),
     );
   }
 
@@ -322,6 +344,7 @@ export const getItemDetails = (item) => {
   // Album subtitles can provide an artist name; artist subtitles are genre labels.
   if (
     item.type !== "artist" &&
+    item.type !== "book-author" &&
     item.subtitle &&
     !item.matchScore &&
     !seenLabels.has("creator") &&

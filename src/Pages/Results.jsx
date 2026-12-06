@@ -1,21 +1,30 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { useLocation, Link, useNavigate } from "react-router-dom";
 import {
   fetchResultsByCategory,
   fetchMoreGenreResults,
   fetchMoreGameResults,
+  fetchMoreBookResults,
 } from "../Components/itemResults/apiFetcher.js";
 import ApiError from "../Components/ApiError.jsx";
 import FullCard from "../Components/fullCard/fullCard.jsx";
-import { FALLBACK_GAME_IMAGE } from "../Components/itemResults/gameResults.js";
-import { getHighResolutionArtworkUrl } from "../Components/fullCard/utility.js";
+import {
+  getFallbackItemImage,
+  getHighResolutionArtworkUrl,
+} from "../Components/fullCard/utility.js";
 import "./Results.css";
 
 const PAGE_SIZE = 30; // Number of items fetched per "Load More" click
 const getResultImage = (item) =>
   getHighResolutionArtworkUrl(
-    item.imageUrl || (item.type === "game" ? FALLBACK_GAME_IMAGE : ""),
+    item.imageUrl || (["game", "book", "book-author"].includes(item.type) ? getFallbackItemImage(item) : ""),
   );
+const getResultImageClass = (item) =>
+  item.type === "book" ? "bookImage" : ["artist", "book-author"].includes(item.type) ? "artistImage" : undefined;
+const handleResultImageError = (event, item) => {
+  event.currentTarget.onerror = null;
+  event.currentTarget.src = getFallbackItemImage(item);
+};
 
 function getSelectedFilterValues(values) {
   const options = Array.isArray(values) ? values : values ? [values] : [];
@@ -26,6 +35,81 @@ function getSelectedFilterValues(values) {
       )
       .map(String),
   )];
+}
+
+function ResultsLoading({ searchData }) {
+  const [messageIndex, setMessageIndex] = useState(0);
+  const subcategory = (searchData.subcategory || "").toLowerCase();
+  const isArtistImageSearch =
+    searchData.category === "Music" && /artist|genre/.test(subcategory);
+  const content = searchData.category === "Games"
+    ? { items: "games", images: "game artwork" }
+    : searchData.category === "Music"
+      ? {
+          items: subcategory.includes("artist")
+            ? "artists"
+            : subcategory.includes("album")
+              ? "albums"
+              : subcategory.includes("song")
+                ? "songs"
+                : "music",
+          images: subcategory.includes("artist")
+            ? "artist images"
+            : subcategory.includes("album")
+              ? "album covers"
+              : subcategory.includes("song")
+                ? "song artwork"
+                : "music artwork",
+        }
+      : { items: "results", images: "artwork" };
+  const messages = [
+    `Loading ${content.items}...`,
+    "Finding some good picks...",
+    `Gathering ${content.images}...`,
+    "Digging a little deeper...",
+  ];
+  const messageCount = messages.length;
+
+  useEffect(() => {
+    const timer = setInterval(
+      () => setMessageIndex((index) => (index + 1) % messageCount),
+      3000,
+    );
+    return () => clearInterval(timer);
+  }, [messageCount]);
+
+  return (
+    <div className="results-loading" role="status" aria-live="polite">
+      <div className="results-loading-content">
+        <div className="results-loading-mark" aria-hidden="true">
+          <span className="results-loading-word">
+            <span className="results-loading-letter">S</span>
+            <span className="results-loading-letter">h</span>
+            <span className="results-loading-letter">o</span>
+            <span className="results-loading-letter">w</span>
+            <span className="results-loading-letter results-loading-space">
+              M
+            </span>
+            <span className="results-loading-letter">e</span>
+          </span>
+          <span className="results-loading-dots">
+            <span className="results-loading-dot">.</span>
+            <span className="results-loading-dot">.</span>
+            <span className="results-loading-dot">.</span>
+          </span>
+        </div>
+        <span className="results-loading-sr">Finding your results.</span>
+        <p className="results-loading-title" aria-hidden="true">
+          {messages[messageIndex]}
+        </p>
+        <p className="results-loading-message">
+          {isArtistImageSearch
+            ? "We’re finding matches and gathering artist images. Requests are spaced out to avoid overloading providers, and a high volume of requests may cause longer waits—even on a later search."
+            : "We’re searching our sources and gathering details. High request volumes or busy providers may cause longer waits."}
+        </p>
+      </div>
+    </div>
+  );
 }
 
 export default function Results() {
@@ -39,6 +123,7 @@ export default function Results() {
   const [error, setError] = useState(null);
   const [retryCount, setRetryCount] = useState(0);
   const [selectedItem, setSelectedItem] = useState(null);
+  const searchControllerRef = useRef(null);
 
   // Current offsets and exhausted status for each group
   const [groupOffsets, setGroupOffsets] = useState({});
@@ -47,15 +132,21 @@ export default function Results() {
   // Track collapse state per result group so console families can be expanded independently.
   const [collapsedGroups, setCollapsedGroups] = useState({});
 
+  // Start a cancellable search and initialize pagination for each result group.
   useEffect(() => {
     const searchData = location.state || {};
+    const controller = new AbortController();
+    searchControllerRef.current = controller;
 
     async function loadData() {
       try {
         setLoading(true);
         setError(null);
         setLoadMoreErrors({});
-        const data = await fetchResultsByCategory(searchData);
+        const data = await fetchResultsByCategory(searchData, {
+          signal: controller.signal,
+        });
+        if (controller.signal.aborted) return;
         setResults(data || []);
 
         // Keep the music offset, while game groups track their RAWG page directly.
@@ -82,39 +173,21 @@ export default function Results() {
         setCollapsedGroups({});
 
       } catch (err) {
-        setError(err);
+        if (!controller.signal.aborted) setError(err);
       } finally {
-        setLoading(false);
+        if (!controller.signal.aborted) setLoading(false);
       }
     }
     loadData();
+    return () => controller.abort();
   }, [location.state, retryCount]);
 
   if (loading) {
     return (
-      <div
-        className="results-loading"
-        role="status"
-        aria-label="Loading search results"
-      >
-        <div className="results-loading-mark" aria-hidden="true">
-          <span className="results-loading-word">
-            <span className="results-loading-letter">S</span>
-            <span className="results-loading-letter">h</span>
-            <span className="results-loading-letter">o</span>
-            <span className="results-loading-letter">w</span>
-            <span className="results-loading-letter results-loading-space">
-              M
-            </span>
-            <span className="results-loading-letter">e</span>
-          </span>
-          <span className="results-loading-dots">
-            <span className="results-loading-dot">.</span>
-            <span className="results-loading-dot">.</span>
-            <span className="results-loading-dot">.</span>
-          </span>
-        </div>
-      </div>
+      <ResultsLoading
+        key={`${location.key}-${retryCount}`}
+        searchData={location.state || {}}
+      />
     );
   }
   if (error) {
@@ -128,6 +201,7 @@ export default function Results() {
         </div>
         <ApiError
           error={error}
+          category={location.state?.category}
           onRetry={() => setRetryCount((count) => count + 1)}
         />
       </main>
@@ -180,9 +254,14 @@ export default function Results() {
     setLoadMoreErrors((prev) => ({ ...prev, [groupIndex]: null }));
 
     try {
-      if (location.state?.category === "Games") {
-        // Game groups carry their own RAWG request and page number for pagination.
-        const moreResults = await fetchMoreGameResults(results[groupIndex]);
+      if (["Games", "Books"].includes(location.state?.category)) {
+        // Game and book groups carry their own provider request and page number.
+        const fetchMore = location.state.category === "Books"
+          ? fetchMoreBookResults
+          : fetchMoreGameResults;
+        const moreResults = await fetchMore(results[groupIndex], {
+          signal: searchControllerRef.current?.signal,
+        });
         const currentGroup = results[groupIndex];
         // Avoid duplicate cards if RAWG includes an item already shown on an earlier page.
         const existingIds = new Set(currentGroup.items.map((item) => item.id));
@@ -266,8 +345,10 @@ export default function Results() {
         }));
       }
     } catch (err) {
-      console.error("Failed to load more items:", err);
-      setLoadMoreErrors((prev) => ({ ...prev, [groupIndex]: err }));
+      if (err?.name !== "AbortError") {
+        console.error("Failed to load more items:", err);
+        setLoadMoreErrors((prev) => ({ ...prev, [groupIndex]: err }));
+      }
     } finally {
       setLoadingMore((prev) => ({ ...prev, [groupIndex]: false }));
     }
@@ -326,10 +407,11 @@ export default function Results() {
           const visibleItems = isCollapsed
             ? group.items.slice(0, initialItemCount)
             : group.items;
+          const sourceItems = group.sourceItems || (group.sourceItem ? [group.sourceItem] : []);
 
           return (
             <div
-              key={groupKey}
+              key={`${groupKey}-${groupIndex}`}
               className={`subgenre-group${group.kind === "same-title" ? " same-title-group" : ""}`}
             >
               <h3 className="r-sub">
@@ -342,40 +424,39 @@ export default function Results() {
                 </div>
               )}
 
-              {group.sourceItem && (
+              {sourceItems.length > 0 && (
                 /* Show the exact searched card separately from the recommendations below it. */
                 <div className="sourceItemSection">
                   <p className="sourceItemLabel">Searched item</p>
-                  <div className="r-card-grid sourceItemGrid">
-                    <div
-                      className="r-card sourceItemCard"
-                      onClick={() => setSelectedItem(group.sourceItem)}
-                      style={{ cursor: "pointer" }}
-                    >
-                      {getResultImage(group.sourceItem) && (
-                        <img
-                          src={getResultImage(group.sourceItem)}
-                          alt={group.sourceItem.title}
-                          loading="lazy"
-                          decoding="async"
-                          className={
-                            group.sourceItem.type === "artist"
-                              ? "artistImage"
-                              : undefined
-                          }
-                        />
-                      )}
-                      <div className="r-card-content">
-                        <h4>{group.sourceItem.title}</h4>
-                        {(group.sourceItem.artist ||
-                          group.sourceItem.subtitle) && (
-                          <p className="sourceItemSubtitle">
-                            {group.sourceItem.artist ||
-                              group.sourceItem.subtitle}
-                          </p>
+                  {group.sourceNote && <p className="book-source-note">{group.sourceNote}</p>}
+                  <div className={`r-card-grid sourceItemGrid${group.sourceItems ? " book-source-grid" : ""}`}>
+                    {sourceItems.map((sourceItem, sourceIndex) => (
+                      <div
+                        key={sourceItem.id || sourceIndex}
+                        className="r-card sourceItemCard"
+                        onClick={() => setSelectedItem(sourceItem)}
+                        style={{ cursor: "pointer" }}
+                      >
+                        {getResultImage(sourceItem) && (
+                          <img
+                            src={getResultImage(sourceItem)}
+                            alt={sourceItem.title}
+                            loading="lazy"
+                            decoding="async"
+                            onError={(event) => handleResultImageError(event, sourceItem)}
+                            className={getResultImageClass(sourceItem)}
+                          />
                         )}
+                        <div className="r-card-content">
+                          <h4>{sourceItem.title}</h4>
+                          {(sourceItem.artist || sourceItem.subtitle) && (
+                            <p className="sourceItemSubtitle">
+                              {sourceItem.artist || sourceItem.subtitle}
+                            </p>
+                          )}
+                        </div>
                       </div>
-                    </div>
+                      ))}
                   </div>
                   <div className="resultsDivider" role="separator">
                     <span>{group.recommendationLabel || "Similar results"}</span>
@@ -385,9 +466,9 @@ export default function Results() {
 
               {group.items.length === 0 && (
                 <p className="no-results">
-                  {group.recommendationLabel
+                  {group.emptyMessage || (group.recommendationLabel
                     ? `No ${group.recommendationLabel.toLowerCase()} found.`
-                    : "No similar results found."}
+                    : "No similar results found.")}
                 </p>
               )}
 
@@ -405,13 +486,15 @@ export default function Results() {
                         alt={item.title}
                         loading="lazy"
                         decoding="async"
-                        className={
-                          item.type === "artist" ? "artistImage" : undefined
-                        }
+                        onError={(event) => handleResultImageError(event, item)}
+                        className={getResultImageClass(item)}
                       />
                     )}
                     <div className="r-card-content">
                       <h4>{item.title}</h4>
+                      {item.type === "book" && item.author && (
+                        <p className="card-subtitle">by {item.author}</p>
+                      )}
                       {group.kind === "same-title" && item.artist && (
                         <p className="same-title-artist">by {item.artist}</p>
                       )}
@@ -426,6 +509,7 @@ export default function Results() {
                   {loadMoreErrors[groupIndex] && (
                     <ApiError
                       error={loadMoreErrors[groupIndex]}
+                      category={searchData.category}
                       compact
                       onRetry={() => handleLoadMore(groupIndex)}
                     />
@@ -478,6 +562,8 @@ export default function Results() {
                   alt={item.title}
                   loading="lazy"
                   decoding="async"
+                  onError={(event) => handleResultImageError(event, item)}
+                  className={getResultImageClass(item)}
                 />
               )}
               <h4>{item.title}</h4>
@@ -503,6 +589,21 @@ export default function Results() {
           if (!itemName) return;
 
           setSelectedItem(null);
+
+          if (location.state?.category === "Books" || itemToNavigate.type === "book") {
+            const isBookAuthor = itemToNavigate.type === "book-author";
+            navigate("/results", {
+              state: {
+                category: "Books",
+                bookType: itemToNavigate.bookType || location.state?.bookType,
+                query: isBookAuthor ? [] : [itemToNavigate],
+                genres: [],
+                authors: isBookAuthor ? [itemToNavigate] : [],
+                series: [],
+              },
+            });
+            return;
+          }
 
           if (
             location.state?.category === "Games" ||
