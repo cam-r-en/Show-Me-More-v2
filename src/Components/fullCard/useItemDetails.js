@@ -18,6 +18,7 @@ import {
   fetchMusicBrainzAlbumLabels,
   fetchMusicBrainzArtistLabels,
   fetchMusicBrainzRecordingCredits,
+  fetchVerifiedArtistDetails,
   fetchWikipediaArtistSummary,
   fetchWikipediaSummary,
   lookupItunes,
@@ -26,6 +27,7 @@ import {
 } from "./music/mediaAPI.js";
 import {
   isSingleMusicRelease,
+  getFallbackItemImage,
   isNonStandardAlbumTitle,
   formatTrackDuration,
   normalizeMusicName,
@@ -217,6 +219,7 @@ export function useItemDetails(item, retryVersion = 0) {
     if (!item) return;
     const pendingRequests = [];
     const bookController = new AbortController();
+    const artistController = new AbortController();
     const updateExtraDetails = (details) => {
       if (!isMounted) return;
       setExtraDetails((previous) => ({
@@ -704,9 +707,50 @@ export function useItemDetails(item, retryVersion = 0) {
     // iTunes supplies artist genres and popular tracks/albums; Wikipedia supplies the bio.
     } else if (resolvedType === "artist") {
       const artistLookupName = item.itunesArtistName || itemName;
+      if (item.artistNameAmbiguous && item.artistId) {
+        pendingRequests.push(
+          (async () => {
+            try {
+              const details = item.verifiedArtistDetails || await fetchVerifiedArtistDetails(
+                item.artistId,
+                { signal: artistController.signal },
+              );
+              if (!details) return;
+              updateExtraDetails({
+                ...details,
+                artistIdentityVerified: true,
+                verifiedArtistImage: details.imageUrl,
+              });
+            } catch (error) {
+              if (error?.name !== "AbortError") {
+                console.warn(`Could not verify the linked profile for "${artistLookupName}":`, error);
+              }
+            }
+          })(),
+        );
+      } else if (!item.artistNameAmbiguous) {
+        pendingRequests.push(
+          withLoggedFallback(
+            fetchWikipediaArtistSummary(formatArtistDisplayName(itemName)),
+            "Error fetching artist description:",
+            {},
+          ).then((details) => updateExtraDetails(details)),
+          withLoggedFallback(
+            fetchMusicBrainzArtistLabels(formatArtistDisplayName(itemName)),
+            "Error fetching artist labels from MusicBrainz:",
+            [],
+          ).then((labels) => updateExtraDetails({ labels })),
+        );
+      }
       pendingRequests.push(
-        Promise.all([
-          item.artistId
+        (async () => {
+        if (item.artistNameAmbiguous && !item.artistId) {
+          updateExtraDetails({ artistCatalogStatus: "unverified" });
+          return;
+        }
+        let artists;
+        try {
+          artists = item.artistId
             ? Promise.resolve([
                 {
                   artistId: item.artistId,
@@ -714,26 +758,13 @@ export function useItemDetails(item, retryVersion = 0) {
                   primaryGenreName: item.primaryGenreName,
                 },
               ])
-            : withLoggedFallback(
-                searchItunes("musicArtist", artistLookupName),
-                "Error fetching artist metadata:",
-                [],
-              ),
-          item.artistNameAmbiguous
-            ? Promise.resolve({})
-            : withLoggedFallback(
-                fetchWikipediaArtistSummary(formatArtistDisplayName(itemName)),
-                "Error fetching artist description:",
-                {},
-              ),
-          item.artistNameAmbiguous
-            ? Promise.resolve([])
-            : withLoggedFallback(
-                fetchMusicBrainzArtistLabels(formatArtistDisplayName(itemName)),
-                "Error fetching artist labels from MusicBrainz:",
-                [],
-              ),
-        ]).then(async ([artists, wikiDetails, labels]) => {
+            : searchItunes("musicArtist", artistLookupName);
+          artists = await artists;
+        } catch (error) {
+          console.error("Error fetching artist metadata:", error);
+          updateExtraDetails({ artistCatalogStatus: "error" });
+          return;
+        }
         if (!isMounted) return;
         const matchingArtists = artists.filter((candidate) =>
           matchesArtist(candidate.artistName, artistLookupName),
@@ -744,21 +775,22 @@ export function useItemDetails(item, retryVersion = 0) {
           );
         }
         const artist = matchingArtists.length === 1 ? matchingArtists[0] : null;
+        if (!artist?.artistId) {
+          updateExtraDetails({
+            artistCatalogStatus: matchingArtists.length > 1 ? "ambiguous" : "not-found",
+          });
+          return;
+        }
+        updateExtraDetails({ artistCatalogStatus: "" });
+        const catalogFailures = new Set();
+        const loadArtistCatalog = (request, kind) => request.catch((error) => {
+          console.error(`Error fetching artist ${kind}:`, error);
+          catalogFailures.add(kind);
+          return [];
+        });
         const [artistSongs, artistAlbums] = await Promise.all([
-          artist?.artistId
-            ? withLoggedFallback(
-                lookupItunes(artist.artistId, "song", { limit: 200 }),
-                "Error looking up artist tracks:",
-                [],
-              )
-            : Promise.resolve([]),
-          artist?.artistId
-            ? withLoggedFallback(
-                lookupItunes(artist.artistId, "album", { limit: 200 }),
-                "Error looking up artist albums:",
-                [],
-              )
-            : Promise.resolve([]),
+          loadArtistCatalog(lookupItunes(artist.artistId, "song", { limit: 200 }), "tracks"),
+          loadArtistCatalog(lookupItunes(artist.artistId, "album", { limit: 200 }), "albums"),
         ]);
         const listedSongs = artistSongs.filter(
           (track) => track.wrapperType === "track",
@@ -767,23 +799,15 @@ export function useItemDetails(item, retryVersion = 0) {
           (album) => album.wrapperType === "collection",
         );
         const [searchedSongs, searchedAlbums] =
-          !artist?.artistId || (listedSongs.length && listedAlbums.length)
+          listedSongs.length && listedAlbums.length
             ? [[], []]
             : await Promise.all([
                 listedSongs.length
                   ? Promise.resolve([])
-                  : withLoggedFallback(
-                      searchItunes("song", artistLookupName, "artistTerm"),
-                      "Error fetching artist tracks:",
-                      [],
-                    ),
+                  : loadArtistCatalog(searchItunes("song", artistLookupName, "artistTerm"), "tracks"),
                 listedAlbums.length
                   ? Promise.resolve([])
-                  : withLoggedFallback(
-                      searchItunes("album", artistLookupName, "artistTerm"),
-                      "Error fetching artist albums:",
-                      [],
-                    ),
+                  : loadArtistCatalog(searchItunes("album", artistLookupName, "artistTerm"), "albums"),
               ]);
         const songs = listedSongs.length
           ? listedSongs
@@ -882,10 +906,13 @@ export function useItemDetails(item, retryVersion = 0) {
           tags: artist?.primaryGenreName ? [artist.primaryGenreName] : [],
           topTracks,
           topAlbums,
-          labels,
-          ...wikiDetails,
+          artistCatalogStatus:
+            (catalogFailures.has("tracks") && !topTracks.length) ||
+            (catalogFailures.has("albums") && !topAlbums.length)
+              ? "error"
+              : !topTracks.length && !topAlbums.length ? "empty" : "",
         });
-        }),
+        })(),
       );
     }
 
@@ -903,6 +930,7 @@ export function useItemDetails(item, retryVersion = 0) {
     return () => {
       isMounted = false;
       bookController.abort();
+      artistController.abort();
     };
   }, [item, itemIdentity, loadIdentity]);
 
@@ -918,6 +946,11 @@ export function useItemDetails(item, retryVersion = 0) {
       ...item,
       ...(currentExtraDetails?.bookAuthorResolved || {}),
       ...(currentExtraDetails?.bookAuthorInfo || {}),
+      imageUrl:
+        currentExtraDetails?.verifiedArtistImage &&
+        (!item.imageUrl || item.imageUrl === getFallbackItemImage(item))
+          ? currentExtraDetails.verifiedArtistImage
+          : item.imageUrl,
       bookAuthorMatches: currentExtraDetails?.bookAuthorMatches || [],
       bookAuthorWorks: currentExtraDetails?.bookAuthorWorks || [],
       bookAuthors: currentExtraDetails?.bookAuthors || [],
@@ -937,6 +970,8 @@ export function useItemDetails(item, retryVersion = 0) {
       bioSourceLabel: currentExtraDetails?.bioSourceLabel || item.bioSourceLabel,
       topTracks: currentExtraDetails?.topTracks || [],
       topAlbums: currentExtraDetails?.topAlbums || [],
+      artistCatalogStatus: currentExtraDetails?.artistCatalogStatus || "",
+      artistIdentityVerified: currentExtraDetails?.artistIdentityVerified || item.artistIdentityVerified,
       seriesGames: currentExtraDetails?.seriesGames || [],
       exclusiveGames: currentExtraDetails?.exclusiveGames || [],
       itemCount: currentExtraDetails?.itemCount || item.itemCount,

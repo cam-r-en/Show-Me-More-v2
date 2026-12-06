@@ -75,6 +75,20 @@
   font-size: clamp(1.35rem, 4vw, 1.75rem);
 }
 
+.patchNotesPause {
+  border-color: #c9a227;
+}
+
+.patchNotesPause h2 {
+  color: #f0d36a;
+}
+
+.patchNotesPause p {
+  margin: 0;
+  color: #e0e5e0;
+  line-height: 1.6;
+}
+
 .patchNotesSection ul {
   display: grid;
   gap: 10px;

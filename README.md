@@ -27,6 +27,7 @@ The idea of this project spawned from a college course that taught the fundament
 _1. iTunes Search & Wikipedia_
   - Provide music catalog search, genres, album artwork, and descriptions without an API key
   - Artist and album recommendations are based on shared genres, not Last.fm similarity scores
+  - Artist releases use the selected Apple Music artist ID. Credit-based recommendations can also identify an artist when exactly one searched candidate's catalog includes the same credited track; search results may not include every namesake. For ambiguous or credit-based cards, Wikidata must explicitly link the Apple ID before its Wikipedia biography and portrait are used. Deezer artwork can also be corroborated by matching multiple releases or tracks. Missing or conflicting links leave details unavailable rather than guessing.
 
 _2. Spotify_
   - Optional fallback for artist images
@@ -43,7 +44,7 @@ _3. RAWG_
 
 _4. Open Library_
   - Provides standard book and comic/graphic novel searches and cover images without an API key.
-  - The book form offers separate genre, author, and similar-title searches; author searches also accept typed names.
+  - The book form offers separate genre, author, and similar-title searches; author searches also accept typed names. Genre searches display each selected genre in its own independently paginated section.
   - Author searches show matching Open Library author records with loadable photos and their works; multiple matching records are shown when a name is ambiguous.
   - When Open Library has no author photo, a Wikimedia portrait may be used if the catalog record links to the same Wikidata identity; photo credits are displayed in the full card.
   - Book cards show available work descriptions, linked authors, and series entries. Publishing details and contributor credits are from one linked catalog edition, not necessarily every edition. Author cards show available biographical details and works.

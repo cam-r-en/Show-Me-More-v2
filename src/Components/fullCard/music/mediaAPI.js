@@ -1,13 +1,16 @@
 import {
   normalizeMusicName,
+  parseTrackCredits,
   splitArtistCredits,
 } from "../utility.js";
 import { cachedCatalogValue, cachedPublicResponse } from "../../catalogCache.js";
+import { fetchWithTimeout } from "../../requestQueue.js";
 
 const deezerRelatedArtistCache = new Map();
 const deezerArtistImageCache = new Map();
 const deezerArtistSearchCache = new Map();
 const deezerArtistAlbumsCache = new Map();
+const deezerArtistTopTracksCache = new Map();
 const musicBrainzAlbumTagCache = new Map();
 const musicBrainzSongCreditCache = new Map();
 const musicBrainzLabelCache = new Map();
@@ -19,6 +22,7 @@ const DEEZER_FAILURE_COOLDOWN_MS = 30000;
 const DEEZER_MAX_AMBIGUOUS_ARTISTS = 5;
 const MUSICBRAINZ_REQUEST_INTERVAL_MS = 1100;
 const MUSICBRAINZ_MAX_RETRIES = 2;
+const MUSICBRAINZ_FAILURE_COOLDOWN_MS = 30000;
 let deezerJsonpSequence = 0;
 let deezerActiveRequests = 0;
 let deezerNextRequestAt = 0;
@@ -27,6 +31,7 @@ let deezerConsecutiveFailures = 0;
 let deezerUnavailableUntil = 0;
 let musicBrainzRequestQueue = Promise.resolve();
 let musicBrainzNextRequestAt = 0;
+let musicBrainzUnavailableUntil = 0;
 
 function getRetryAfterMs(value) {
   if (!value) return 0;
@@ -48,7 +53,7 @@ function createMusicBrainzRequestError(requestLabel, status, retryable) {
   return error;
 }
 
-function fetchMusicBrainzJson(url, requestLabel) {
+function fetchMusicBrainzJson(url, requestLabel, signal) {
   const parsed = new URL(url);
   const entity = parsed.pathname.split("/").filter(Boolean).at(-1);
   const resultField = {
@@ -59,8 +64,9 @@ function fetchMusicBrainzJson(url, requestLabel) {
   }[entity];
   return cachedCatalogValue(
     `musicbrainz:${url}`,
-    () => requestMusicBrainzJson(url, requestLabel),
+    () => requestMusicBrainzJson(url, requestLabel, signal),
     {
+      signal,
       validate: (data) => data && typeof data === "object" && !Array.isArray(data) &&
         !data.error && (parsed.searchParams.has("query")
           ? !!resultField && Array.isArray(data[resultField])
@@ -69,22 +75,30 @@ function fetchMusicBrainzJson(url, requestLabel) {
   );
 }
 
-function requestMusicBrainzJson(url, requestLabel) {
+function requestMusicBrainzJson(url, requestLabel, signal) {
   const request = musicBrainzRequestQueue.then(async () => {
     for (let attempt = 0; attempt <= MUSICBRAINZ_MAX_RETRIES; attempt++) {
+      if (signal?.aborted) throw new DOMException("Request cancelled.", "AbortError");
+      if (Date.now() < musicBrainzUnavailableUntil) {
+        throw createMusicBrainzRequestError(requestLabel, null, true);
+      }
       const delay = musicBrainzNextRequestAt - Date.now();
       if (delay > 0) {
         await new Promise((resolve) => setTimeout(resolve, delay));
       }
 
+      if (signal?.aborted) throw new DOMException("Request cancelled.", "AbortError");
       musicBrainzNextRequestAt = Date.now() + MUSICBRAINZ_REQUEST_INTERVAL_MS;
       let response;
       try {
-        response = await fetch(url, {
+        response = await fetchWithTimeout(url, {
           headers: { Accept: "application/json" },
+          signal,
         });
       } catch {
+        if (signal?.aborted) throw new DOMException("Request cancelled.", "AbortError");
         if (attempt === MUSICBRAINZ_MAX_RETRIES) {
+          musicBrainzUnavailableUntil = Date.now() + MUSICBRAINZ_FAILURE_COOLDOWN_MS;
           throw createMusicBrainzRequestError(requestLabel, null, true);
         }
         await new Promise((resolve) =>
@@ -99,6 +113,7 @@ function requestMusicBrainzJson(url, requestLabel) {
         response.status,
       );
       if (!retryableStatus || attempt === MUSICBRAINZ_MAX_RETRIES) {
+        if (retryableStatus) musicBrainzUnavailableUntil = Date.now() + MUSICBRAINZ_FAILURE_COOLDOWN_MS;
         throw createMusicBrainzRequestError(
           requestLabel,
           response.status,
@@ -121,6 +136,76 @@ function requestMusicBrainzJson(url, requestLabel) {
   });
   musicBrainzRequestQueue = request.catch(() => {});
   return request;
+}
+
+// Match Apple IDs directly to Wikidata entities; never infer a profile from a name.
+export async function fetchVerifiedArtistProfiles(artistIds, { signal } = {}) {
+  const ids = [...new Set(artistIds.map(String).filter((id) => /^\d+$/.test(id)))].sort();
+  if (!ids.length) return {};
+  const query = `SELECT ?appleId ?artist ?article WHERE {
+    VALUES ?appleId { ${ids.map((id) => `"${id}"`).join(" ")} }
+    ?artist wdt:P2850 ?appleId.
+    OPTIONAL { ?article schema:about ?artist; schema:isPartOf <https://en.wikipedia.org/>. }
+  }`;
+  const params = new URLSearchParams({ query, format: "json" });
+  const url = `https://query.wikidata.org/sparql?${params}`;
+  const isValid = (body) => Array.isArray(body?.results?.bindings) &&
+    body.results.bindings.every((row) =>
+      ids.includes(row.appleId?.value) &&
+      /^https?:\/\/www\.wikidata\.org\/entity\/Q\d+$/.test(row.artist?.value || "") &&
+      (!row.article || /^https:\/\/en\.wikipedia\.org\/wiki\/.+/.test(row.article.value || "")),
+    );
+  const data = await cachedCatalogValue(`wikidata-artists:${ids.join(",")}`, async () => {
+    const response = await fetchWithTimeout(url, { signal }, 6000);
+    if (!response.ok) throw new Error(`Wikidata artist lookup failed (HTTP ${response.status})`);
+    const body = await response.json();
+    if (!isValid(body)) throw new Error("Wikidata returned invalid artist results.");
+    return body;
+  }, { signal, validate: isValid });
+  const matches = new Map();
+  for (const row of data.results.bindings) {
+    const id = row.appleId?.value;
+    const entity = row.artist?.value?.match(/^https?:\/\/www\.wikidata\.org\/entity\/(Q\d+)$/)?.[1];
+    if (!ids.includes(id) || !entity) continue;
+    const entries = matches.get(id) || new Map();
+    const articles = entries.get(entity) || new Set();
+    const article = row.article?.value;
+    if (article?.startsWith("https://en.wikipedia.org/wiki/")) articles.add(article);
+    entries.set(entity, articles);
+    matches.set(id, entries);
+  }
+  const profiles = {};
+  for (const [id, entities] of matches) {
+    if (entities.size !== 1) continue;
+    const [entity, articles] = [...entities][0];
+    if (articles.size !== 1) continue;
+    profiles[id] = { wikidataId: entity, articleUrl: [...articles][0] };
+  }
+  return profiles;
+}
+
+export async function fetchVerifiedArtistDetails(artistId, { signal, profile } = {}) {
+  const id = String(artistId || "");
+  const verified = profile || (await fetchVerifiedArtistProfiles([id], { signal }))[id];
+  if (!verified) return null;
+  const title = verified.articleUrl.slice("https://en.wikipedia.org/wiki/".length);
+  const summaryUrl = `https://en.wikipedia.org/api/rest_v1/page/summary/${title}`;
+  const summary = await cachedCatalogValue(`verified-artist-summary:${summaryUrl}:${verified.wikidataId}`, async () => {
+    const response = await fetchWithTimeout(summaryUrl, { signal }, 6000);
+    if (response.status === 404) return null;
+    if (!response.ok) throw new Error(`Wikipedia artist summary failed (HTTP ${response.status})`);
+    return response.json();
+  }, {
+    signal,
+    validate: (data) => data?.type === "standard" && data.wikibase_item === verified.wikidataId,
+  });
+  if (summary?.type !== "standard" || summary.wikibase_item !== verified.wikidataId) return null;
+  return {
+    wikidataArtistId: verified.wikidataId,
+    bio: summary.extract || "",
+    bioSourceUrl: summary.content_urls?.desktop?.page || "",
+    imageUrl: summary.thumbnail?.source || "",
+  };
 }
 
 function matchesMusicBrainzArtistCredit(artistCredit = [], artistName) {
@@ -726,6 +811,21 @@ function getDeezerArtistAlbums(artistId) {
   return deezerArtistAlbumsCache.get(key);
 }
 
+function getDeezerArtistTopTracks(artistId) {
+  const key = String(artistId);
+  if (!deezerArtistTopTracksCache.has(key)) {
+    const request = queueDeezerJsonp(
+      `/artist/${encodeURIComponent(artistId)}/top?limit=100`,
+      6000,
+    ).catch((error) => {
+      deezerArtistTopTracksCache.delete(key);
+      throw error;
+    });
+    deezerArtistTopTracksCache.set(key, request);
+  }
+  return deezerArtistTopTracksCache.get(key);
+}
+
 function getDeezerArtistCandidates(searchResults, artistName) {
   const cacheKey = normalizeMusicName(artistName);
   const matchingArtists = (searchResults.data || []).filter(
@@ -762,9 +862,7 @@ async function findDeezerArtistByReleases(candidates, artistId) {
           `${normalizeMusicName(release.collectionName)}:${release.releaseDate.slice(0, 10)}`,
       ),
   );
-  if (releaseKeys.size < 2) return null;
-
-  const matches = await Promise.all(
+  const matches = releaseKeys.size < 2 ? [] : await Promise.all(
     candidates.map(async (candidate) => {
       if (!candidate.id) return null;
       const albums = await getDeezerArtistAlbums(candidate.id);
@@ -786,7 +884,28 @@ async function findDeezerArtistByReleases(candidates, artistId) {
     }),
   );
   const verified = matches.filter(Boolean);
-  return verified.length === 1 ? verified[0] : null;
+  if (verified.length) return verified.length === 1 ? verified[0] : null;
+
+  const tracks = await lookupItunes(artistId, "song", { limit: 200 });
+  const trackKey = (title, artist) =>
+    `${normalizeMusicName(parseTrackCredits(title).title)}:${normalizeMusicName(splitArtistCredits(artist)[0])}`;
+  const trackKeys = new Set(
+    tracks
+      .filter((track) => track.wrapperType === "track" && track.trackName && track.artistName)
+      .map((track) => trackKey(track.trackName, track.artistName)),
+  );
+  if (trackKeys.size < 2) return null;
+  const trackMatches = await Promise.all(candidates.map(async (candidate) => {
+    if (!candidate.id) return null;
+    const topTracks = await getDeezerArtistTopTracks(candidate.id);
+    const matchingTracks = new Set((topTracks.data || [])
+      .filter((track) => track.title && track.artist?.name)
+      .map((track) => trackKey(track.title, track.artist.name))
+      .filter((key) => trackKeys.has(key)));
+    return matchingTracks.size >= 2 ? candidate : null;
+  }));
+  const verifiedTracks = trackMatches.filter(Boolean);
+  return verifiedTracks.length === 1 ? verifiedTracks[0] : null;
 }
 
 export async function fetchDeezerArtistImage(

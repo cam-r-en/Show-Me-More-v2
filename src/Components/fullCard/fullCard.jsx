@@ -197,7 +197,10 @@ function FullCardPanel({
 }) {
   const [detailsRetry, setDetailsRetry] = useState(0);
   const { displayItem, isLoading } = useItemDetails(item, detailsRetry);
-  const imageSrc = getItemImage(displayItem, customImages);
+  const imageSrc = getItemImage(
+    displayItem,
+    displayItem.type === "artist" && displayItem.artistNameAmbiguous ? {} : customImages,
+  );
   const details = getItemDetails(displayItem);
   const externalUrl =
     providedExternalUrl ||
@@ -252,10 +255,10 @@ function FullCardPanel({
 
       <PhotoCredit credit={displayItem.imageCredit} />
       <h3 className="modal-title">{displayItem.name || displayItem.title}</h3>
-      {displayItem.type === "artist" && displayItem.artistNameAmbiguous && (
+      {displayItem.type === "artist" && displayItem.artistNameAmbiguous &&
+        (!displayItem.artistIdentityVerified || !displayItem.bio) && (
         <p className="modal-identity-note">
-          Multiple artists share this name. Some details are omitted when we
-          can’t confidently tell them apart.
+          Some artist details aren’t available from verified sources.
         </p>
       )}
       {displayItem.type === "song" && displayItem.previewUrl && (
@@ -282,6 +285,27 @@ function FullCardPanel({
         displayItem={displayItem}
         onOpenItem={onOpenItem}
       />
+      {displayItem.type === "artist" && displayItem.artistCatalogStatus && (
+        <div className="modal-author-error" role="status">
+          <p>
+            {displayItem.artistCatalogStatus === "ambiguous"
+              ? "Tracks and albums are unavailable because multiple artists share this name. Search for the artist and choose a specific suggestion."
+              : displayItem.artistCatalogStatus === "unverified"
+                ? "Tracks and albums are unavailable until this artist is identified. Search for the artist and choose a specific suggestion."
+              : displayItem.artistCatalogStatus === "not-found"
+                ? "No matching artist was found in the music catalog."
+                : displayItem.artistCatalogStatus === "empty"
+                  ? "No tracks or albums are available for this artist."
+                  : "Some artist tracks or albums couldn’t be loaded."}
+          </p>
+          {displayItem.artistCatalogStatus === "error" && (
+            <>
+              <ErrorMaintenanceNote />
+              <button type="button" onClick={() => setDetailsRetry((count) => count + 1)}>Try again</button>
+            </>
+          )}
+        </div>
+      )}
       {displayItem.bookDetailErrors.length > 0 && (
         <div className="modal-author-error" role="alert">
           <p>Some details couldn&apos;t be loaded: {displayItem.bookDetailErrors.join("; ")}</p>

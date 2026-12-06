@@ -5,6 +5,8 @@ const patchNoteSections = [
   {
     title: "Book Discovery",
     updates: [
+      "Book genre searches were improved to return better-matched results for standard books, comics, and manga.",
+      "If some author images or book covers fail to load, a short message appears with a Try again button.",
       "Book, comic, and manga genre cards now use custom artwork on the home page.",
       "Featured Books highlights hidden gems, superhero comics, and completed manga.",
       "Explore standard books, comics and graphic novels, or manga in the new Books section.",
@@ -22,6 +24,9 @@ const patchNoteSections = [
   {
     title: "Music Discovery",
     updates: [
+      "Music cards are still not perfect: some artists may be missing a photo, biography, tracks, or albums, especially when many artists share a name.",
+      "Artist identities are now confirmed through Apple Music, Wikidata, and Wikipedia, and shared tracks help identify featured artists. Details are shown only when they can be confirmed.",
+      "Artists that can't be confirmed stay visible without borrowed details, and releases load by Apple Music artist with status messages and a retry option.",
       "Artists with the same name keep separate Apple Music identities. Artwork is checked against releases when possible, and uncertain details are left out.",
       "Deezer requests are shared and spaced out, with retries and a short pause after repeated failures.",
       "Large genre searches process requests in smaller groups and stop scheduling more work when you leave the results page.",
@@ -103,10 +108,18 @@ export default function PatchNotes() {
         <p className="patchNotesIntro">
           The new things you might end up noticing after refreshing...
         </p>
-        <p className="patchNotesIntro">[Last Updated: December 5, 2026]</p>
+        <p className="patchNotesIntro">[Last Updated: December 6, 2026]</p>
       </header>
 
       <div className="patchNotesContent">
+        <section className="patchNotesSection patchNotesPause">
+          <h2>Updates Paused</h2>
+          <p>
+            Updates will pause until Game content becomes available again. Game
+            features will return with time.
+          </p>
+        </section>
+
         {patchNoteSections.map((section) => (
           <section className="patchNotesSection" key={section.title}>
             <h2>{section.title}</h2>

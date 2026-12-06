@@ -379,8 +379,10 @@ export async function fetchBookResults(searchData, { signal } = {}) {
         };
       }));
     }
-    const request = { bookType, query: buildFilterQuery(bookType, genres, authors) };
-    return [{ subgenreName: BOOK_TYPES[bookType].label, ...(await fetchPage(request, 1, signal)) }];
+    return Promise.all(genres.map(async (genre) => {
+      const request = { bookType, query: buildFilterQuery(bookType, [genre]) };
+      return { subgenreName: genre, ...(await fetchPage(request, 1, signal)) };
+    }));
   }
 
   return Promise.all(seeds.map(async (seed, index) => {

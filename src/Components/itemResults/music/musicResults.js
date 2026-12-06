@@ -10,6 +10,8 @@ import {
   fetchDeezerRelatedArtists,
   fetchMusicBrainzAlbumTags,
   fetchSpotifyAlbumTracks,
+  fetchVerifiedArtistDetails,
+  fetchVerifiedArtistProfiles,
   fetchWikipediaArtistSummary,
   lookupItunes,
   searchItunes as searchItunesPage,
@@ -21,13 +23,17 @@ import {
   splitArtistCredits,
 } from "../../fullCard/utility.js";
 import { cachedPublicResponse } from "../../catalogCache.js";
+import { createRequestQueue } from "../../requestQueue.js";
 
 const genreSearchCache = new Map();
 const artistReleaseEligibilityCache = new Map();
 const artistAlbumCatalogCache = new Map();
+const creditArtistRecordCache = new WeakMap();
 const MAX_GENRE_SONGS_PER_ARTIST = 3;
 const MAX_GENRE_SONGS_PER_ALBUM = 2;
 const MAX_GENRE_ARTWORK_CONCURRENCY = 3;
+const MAX_CREDIT_ARTIST_CANDIDATES = 20;
+const queueCreditArtistLookup = createRequestQueue({ maxConcurrent: 3, intervalMs: 100 });
 
 function throwIfSearchAborted(signal) {
   if (signal?.aborted) {
@@ -46,7 +52,7 @@ async function mapWithConcurrency(items, limit, mapper, signal) {
         try {
           throwIfSearchAborted(signal);
           const index = nextIndex++;
-          results[index] = await mapper(items[index]);
+          results[index] = await mapper(items[index], index);
         } catch (error) {
           failed = true;
           throw error;
@@ -141,30 +147,46 @@ async function formatMusicArtist(
   item,
   tag = null,
   spotifyToken = null,
-  { loadBio = true, loadImage = true, signal } = {},
+  { loadBio = true, loadImage = true, signal, verifiedProfiles } = {},
 ) {
   throwIfSearchAborted(signal);
   const artistName = item.artistName || item.name;
   const displayName = item.spotifyArtistId || item.artistNameAmbiguous
     ? artistName
     : formatArtistDisplayName(artistName);
-  const wikiDetails =
-    (loadBio || loadImage) && !item.artistNameAmbiguous
-      ? await fetchArtistSummaryWithTimeout(displayName, signal)
-      : {};
-  throwIfSearchAborted(signal);
+  const loadVerifiedDetails = async () => {
+    if (!item.artistNameAmbiguous || !item.artistId || (!loadBio && !loadImage)) return null;
+    try {
+      if (verifiedProfiles) {
+        const profile = (await verifiedProfiles)[String(item.artistId)];
+        return profile ? await fetchVerifiedArtistDetails(item.artistId, { signal, profile }) : null;
+      }
+      return await fetchVerifiedArtistDetails(item.artistId, { signal });
+    } catch (error) {
+      if (error?.name === "AbortError") throw error;
+      console.warn(`Could not verify the linked profile for "${artistName}":`, error);
+      return null;
+    }
+  };
   const customImage = item.artistNameAmbiguous
     ? null
     : getCustomImage(displayName, "music");
-  const providerImage =
-    loadImage && !customImage
-      ? await resolveArtistImage(displayName, spotifyToken, {
+  const [verifiedArtistDetails, providerImage] = await Promise.all([
+    loadVerifiedDetails(),
+    loadImage && !customImage && (!item.artistNameAmbiguous || item.artistId)
+      ? resolveArtistImage(displayName, spotifyToken, {
           skipWikipedia: true,
           spotifyImageFallback: item.spotifyImageUrl || "",
           artistId: item.artistId,
           artistNameAmbiguous: item.artistNameAmbiguous,
         })
-      : FALLBACK_ARTIST_IMAGE;
+      : FALLBACK_ARTIST_IMAGE,
+  ]);
+  const wikiDetails = verifiedArtistDetails || (
+    (loadBio || loadImage) && !item.artistNameAmbiguous
+      ? await fetchArtistSummaryWithTimeout(displayName, signal)
+      : {}
+  );
   throwIfSearchAborted(signal);
   const itemTags = tag || item.primaryGenreName
     ? [tag || item.primaryGenreName]
@@ -182,6 +204,8 @@ async function formatMusicArtist(
     id: String(item.artistId || item.id || artistName),
     artistId: item.artistId,
     artistNameAmbiguous: Boolean(item.artistNameAmbiguous),
+    artistIdentityVerified: Boolean(verifiedArtistDetails),
+    verifiedArtistDetails,
     itunesArtistName: artistName,
     spotifyArtistId: item.spotifyArtistId || "",
     wikidataArtistId: item.wikidataArtistId || "",
@@ -199,6 +223,7 @@ async function formatMusicArtist(
     externalUrl: item.artistLinkUrl || item.externalUrl || item.url || "",
     bio: loadBio ? wikiDetails.bio || "" : "",
     bioSourceUrl: loadBio ? wikiDetails.bioSourceUrl || "" : "",
+    labels: verifiedArtistDetails?.labels || [],
   };
 }
 
@@ -1384,7 +1409,6 @@ async function findExactArtistRecord(name) {
       candidate.artistName.trim().toLowerCase() === name.trim().toLowerCase(),
   );
   if (matches.length > 1) {
-    console.warn(`Multiple iTunes artists match "${name}"; skipping this name-only lookup.`);
     return null;
   }
   return matches[0] || null;
@@ -1414,6 +1438,66 @@ async function getArtistTrackCredits(artist) {
   return tracks.filter((track) => track.trackName);
 }
 
+function addCreditArtistId(candidate, track) {
+  if (track.trackId && !candidate.creditTrackIds.includes(String(track.trackId))) {
+    candidate.creditTrackIds.push(String(track.trackId));
+  }
+  const firstCredit = splitArtistCredits(track.artistName || "")[0];
+  if (!track.artistId || normalizeKey(firstCredit) !== normalizeKey(candidate.name)) return;
+  const id = String(track.artistId);
+  if (!candidate.creditArtistIds.includes(id)) candidate.creditArtistIds.push(id);
+}
+
+async function findCreditArtistRecord(candidate) {
+  const ids = candidate.creditArtistIds || [];
+  const cacheKey = JSON.stringify([ids, candidate.creditTrackIds || []]);
+  const cached = creditArtistRecordCache.get(candidate);
+  if (cached?.key === cacheKey) return cached.artist;
+  if (ids.length > 5) return null;
+  try {
+    let candidates;
+    if (ids.length) {
+      candidates = ids.map((id) => ({ artistId: id }));
+    } else {
+      if (!candidate.creditTrackIds?.length) return null;
+      const artists = await searchItunes("musicArtist", candidate.name);
+      const exact = artists.filter((artist) =>
+        artist.artistId &&
+        artist.artistName?.trim().toLowerCase() === candidate.name.trim().toLowerCase(),
+      );
+      candidates = [...new Map(exact.map((artist) => [String(artist.artistId), artist])).values()];
+      if (candidates.length > MAX_CREDIT_ARTIST_CANDIDATES) return null;
+    }
+
+    const sharedTracks = new Set(candidate.creditTrackIds || []);
+    const matches = await Promise.all(candidates.map((artist) =>
+      queueCreditArtistLookup(async () => {
+        const id = String(artist.artistId);
+        const records = await lookupItunes(id, ids.length ? "album" : "song", {
+          limit: ids.length ? 1 : 200,
+        });
+        const record = records.find((entry) =>
+          entry.wrapperType === "artist" &&
+          String(entry.artistId) === id &&
+          entry.artistName?.trim().toLowerCase() === candidate.name.trim().toLowerCase(),
+        );
+        if (!record) return null;
+        if (ids.length || records.some((entry) =>
+          entry.wrapperType === "track" && sharedTracks.has(String(entry.trackId)),
+        )) return record;
+        return null;
+      }),
+    ));
+    const verified = matches.filter(Boolean);
+    const artist = verified.length === 1 ? verified[0] : null;
+    creditArtistRecordCache.set(candidate, { key: cacheKey, artist });
+    return artist;
+  } catch (error) {
+    console.warn(`Could not verify the catalog identity for "${candidate.name}":`, error);
+    return null;
+  }
+}
+
 async function formatCreditArtistPage(
   candidates,
   spotifyToken,
@@ -1421,15 +1505,29 @@ async function formatCreditArtistPage(
   limit = 30,
 ) {
   const pageCandidates = candidates.slice(offset, offset + limit);
-  const items = await Promise.all(
-    pageCandidates.map((candidate) =>
-      formatMusicArtist(
-        { artistName: candidate.name },
+  const artists = await mapWithConcurrency(
+    pageCandidates,
+    MAX_GENRE_ARTWORK_CONCURRENCY,
+    findCreditArtistRecord,
+  );
+  const verifiedProfiles = fetchVerifiedArtistProfiles(
+    artists.filter(Boolean).map((artist) => artist.artistId),
+  ).catch((error) => {
+    console.warn("Could not verify linked artist profiles; using available catalog artwork:", error);
+    return {};
+  });
+  const items = await mapWithConcurrency(
+    pageCandidates,
+    MAX_GENRE_ARTWORK_CONCURRENCY,
+    (candidate, index) => {
+      const artist = artists[index];
+      return formatMusicArtist(
+        { ...(artist || { artistName: candidate.name }), artistNameAmbiguous: true },
         null,
         spotifyToken,
-        { loadBio: false, loadImage: true },
-      ),
-    ),
+        { loadBio: false, loadImage: true, verifiedProfiles },
+      );
+    },
   );
 
   return {
@@ -1455,8 +1553,11 @@ async function fetchSimilarArtistsByCredits(artist) {
       const collaborator = directCollaborators.get(key) || {
         name: credit,
         appearances: 0,
+        creditArtistIds: [],
+        creditTrackIds: [],
       };
       collaborator.appearances += 1;
+      addCreditArtistId(collaborator, track);
       directCollaborators.set(key, collaborator);
     }
   }
@@ -1470,13 +1571,13 @@ async function fetchSimilarArtistsByCredits(artist) {
     });
   }
 
-  const topCollaborators = [...directCollaborators.values()]
+  const topCollaborators = [...rankedArtists.values()]
     .sort((left, right) => right.appearances - left.appearances)
     .slice(0, 8);
 
   const collaboratorCatalogs = await Promise.all(
     topCollaborators.map(async (collaborator) => {
-      const collaboratorRecord = await findExactArtistRecord(collaborator.name);
+      const collaboratorRecord = await findCreditArtistRecord(collaborator);
       if (!collaboratorRecord?.artistId) return [];
       return getArtistTrackCredits(collaboratorRecord);
     }),
@@ -1502,8 +1603,11 @@ async function fetchSimilarArtistsByCredits(artist) {
           appearances: 0,
           score: 0,
           direct: false,
+          creditArtistIds: [],
+          creditTrackIds: [],
         };
         candidate.score += Math.max(1, collaborator.appearances);
+        addCreditArtistId(candidate, track);
         rankedArtists.set(key, candidate);
       }
     }
