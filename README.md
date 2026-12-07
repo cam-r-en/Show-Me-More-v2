@@ -23,8 +23,8 @@ The idea of this project spawned from a college course that taught the fundament
 - Currently includes games, music, and books
     - Due to API restrictions certain content cannot be displayed properly
     - Backend implementation used to display game content 
-### APIs
-## Music
+## APIs
+### Music
 _1. iTunes Search & Wikipedia_
   - Provide music catalog search, genres, album artwork, and descriptions without an API key
   - Artist and album recommendations are based on shared genres
@@ -36,7 +36,7 @@ _2. Spotify_
   - Optional fallback for artist images
   - The browser-based client-credentials flow needs a secure backend or Authorization Code with PKCE before public deployment
 
-## Games
+### Games
 _1. IGDB_
   - Provides game names, covers, genres, platforms, release dates, descriptions, companies, and ESRB ratings when available.
   - Similar-title results use IGDB's related games; series use IGDB collections. Catalog coverage and relationships can be incomplete.
@@ -45,7 +45,7 @@ _1. IGDB_
   - Home-page game genre cards use original descriptions when a catalog description is unavailable.
   - Console-family cards use original overviews and, when available, identify IGDB descriptions of the representative console model.
 
-## Books
+### Books
 _1. Open Library_
   - Provides standard book and comic/graphic novel searches and cover images without an API key.
   - The book form offers separate genre, author, and similar-title searches; author searches also accept typed names.
