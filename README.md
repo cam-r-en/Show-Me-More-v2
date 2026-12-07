@@ -73,6 +73,8 @@ _2. AniList_
 ## Soon To Be Added:
 - [ ] More Media (TV, Movies, etc.)
 - [ ] Taskbar (will display buttons to forms & featured content will be moved there)
+- [ ] Adjust Layout of Open Stacked Cards
+- [ ] Open Artists Cards from Opened Cards
 - [ ] Hide Card Button (Only displayed in home page)
     - [ ] Table of hidden content (provides option to unhide cards)
 
