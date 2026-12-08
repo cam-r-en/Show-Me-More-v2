@@ -73,6 +73,7 @@ _2. AniList_
 ## Soon To Be Added:
 - [ ] More Media (TV, Movies, etc.)
 - [ ] Taskbar (will display buttons to forms & featured content will be moved there)
+- [ ] Holiday Themes (Christmas, Halloween, New Years, etc.)
 - [ ] Adjust Layout of Open Stacked Cards
 - [ ] Open Artists Cards from Opened Cards
 - [ ] Hide Card Button (Only displayed in home page)
