@@ -76,6 +76,7 @@ _2. AniList_
 - [ ] Holiday Themes (Christmas, Halloween, New Years, etc.)
 - [ ] Adjust Layout of Open Stacked Cards
 - [ ] Open Artists Cards from Opened Cards
+- [ ] Full cards link to other media types (if available)
 - [ ] Hide Card Button (Only displayed in home page)
     - [ ] Table of hidden content (provides option to unhide cards)
 
