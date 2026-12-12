@@ -21,19 +21,23 @@ The idea of this project spawned from a college course that taught the fundament
     - Extra details include genres, tags, overview, duration, release date, etc.
     - All details grabbed by respective APIs
 - Currently includes games, music, and books
-    - Music components are properly implemented, but games still need to be worked on
-    - Due to API restrictions certain content cannot be displayed properly 
-### APIs
+    - Due to API restrictions certain content cannot be displayed properly
+    - Backend implementation used to display game content 
+## APIs
+### Music
 _1. iTunes Search & Wikipedia_
   - Provide music catalog search, genres, album artwork, and descriptions without an API key
-  - Artist and album recommendations are based on shared genres, not Last.fm similarity scores
-  - Artist releases use the selected Apple Music artist ID. Credit-based recommendations can also identify an artist when exactly one searched candidate's catalog includes the same credited track; search results may not include every namesake. For ambiguous or credit-based cards, Wikidata must explicitly link the Apple ID before its Wikipedia biography and portrait are used. Deezer artwork can also be corroborated by matching multiple releases or tracks. Missing or conflicting links leave details unavailable rather than guessing.
+  - Artist and album recommendations are based on shared genres
+  - Artist releases use the selected Apple Music artist ID. Credit-based recommendations can also identify an artist when exactly one searched candidate's catalog includes the same credited track;
+      - Search results may not include every namesake. For ambiguous or credit-based cards, Wikidata must explicitly link the Apple ID before its Wikipedia biography and portrait are used.
+      - Deezer artwork can also be corroborated by matching multiple releases or tracks. Missing or conflicting links leave details unavailable rather than guessing.
 
 _2. Spotify_
   - Optional fallback for artist images
   - The browser-based client-credentials flow needs a secure backend or Authorization Code with PKCE before public deployment
 
-_3. IGDB_
+### Games
+_1. IGDB_
   - Provides game names, covers, genres, platforms, release dates, descriptions, companies, and ESRB ratings when available.
   - Similar-title results use IGDB's related games; series use IGDB collections. Catalog coverage and relationships can be incomplete.
   - Featured games are ranked by IGDB rating counts, not RAWG popularity or Steam ownership. PC results are not limited to Steam.
@@ -41,10 +45,11 @@ _3. IGDB_
   - Home-page game genre cards use original descriptions when a catalog description is unavailable.
   - Console-family cards use original overviews and, when available, identify IGDB descriptions of the representative console model.
 
-_4. Open Library_
+### Books
+_1. Open Library_
   - Provides standard book and comic/graphic novel searches and cover images without an API key.
-  - The book form offers separate genre, author, and similar-title searches; author searches also accept typed names. Genre searches display each selected genre in its own independently paginated section.
-  - Author searches show matching Open Library author records with loadable photos and their works; multiple matching records are shown when a name is ambiguous.
+  - The book form offers separate genre, author, and similar-title searches; author searches also accept typed names.
+  - Author searches show matching Open Library author records with loadable photos and their works.
   - When Open Library has no author photo, a Wikimedia portrait may be used if the catalog record links to the same Wikidata identity; photo credits are displayed in the full card.
   - Book cards show available work descriptions, linked authors, and series entries. Publishing details and contributor credits are from one linked catalog edition, not necessarily every edition. Author cards show available biographical details and works.
   - Author descriptions prefer Wikipedia when a name and a birth year or known work corroborate the match. Otherwise, cards use suitable catalog prose or say when a fuller biography is unavailable.
@@ -55,7 +60,7 @@ _4. Open Library_
   - Book cards link to searches on Open Library, OverDrive/Libby, Project Gutenberg, Google Books, and Bookshop.org; manga cards also include VIZ. Availability, lending eligibility, pricing, and regions vary by service and title.
   - Similar results are based on shared catalog subjects, not a recommendation score. Known series entries are excluded from recommendations, but incomplete catalog tags can lead to missing or misclassified matches.
 
-_5. AniList_
+_2. AniList_
   - Provides manga searches, creators, series relationships, and recommendations without an API key, including English, romanized, and Japanese titles.
   - Manga results are Japanese manga or one-shots. Author searches require a loadable creator photo. Creator names may use a different romanization, and the catalog may not contain every related work.
 ### Media
@@ -67,14 +72,20 @@ _5. AniList_
 
 ## Soon To Be Added:
 - [ ] More Media (TV, Movies, etc.)
-- [ ] Proper backend so music images can properly appear
+- [ ] Taskbar (will display buttons to forms & featured content will be moved there)
+- [ ] Holiday Themes (Christmas, Halloween, New Years, etc.)
+- [ ] Adjust Layout of Open Stacked Cards
+- [ ] Open Artists Cards from Opened Cards
+- [ ] Full cards link to other media types (if available)
+- [ ] Hide Card Button (Only displayed in home page)
+    - [ ] Table of hidden content (provides option to unhide cards)
 
 # React + Vite
 
 ## Source layout
 
 - `src/Pages` contains the shared home, form, results, and patch notes pages.
-- `src/Components/form.js` defines music and game form fields;
+- `src/Components/form.js` defines media form fields;
   `src/Components/books/bookOptions.js` defines book categories.
 - `src/Components/itemResults/books`, `games`, and `music` contain the
   corresponding search providers. `apiFetcher.js` routes shared searches.
