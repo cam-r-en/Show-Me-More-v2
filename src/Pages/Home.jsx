@@ -16,7 +16,10 @@ import {
 } from "../Components/fullCard/utility.js";
 import ApiError from "../Components/ApiError.jsx";
 import { BOOK_TYPES } from "../Components/books/bookOptions.js";
-import { fetchBookHomeImages, fetchFeaturedBooks } from "../Components/itemResults/books/bookResults.js";
+import {
+  fetchBookHomeImages,
+  fetchFeaturedBooks,
+} from "../Components/itemResults/books/bookResults.js";
 import "./Home.css";
 
 const BOOK_SHELVES = [
@@ -28,15 +31,18 @@ const BOOK_SHELVES = [
 const FEATURED_BOOK_ROWS = {
   standard: {
     title: "Hidden Gems",
-    description: "Fiction rated at least 4 out of 5 with 10–100 ratings on Open Library; catalog ratings are not a measure of overall popularity.",
+    description:
+      "Fiction rated at least 4 out of 5 with 10–100 ratings on Open Library; catalog ratings are not a measure of overall popularity.",
   },
   comics: {
     title: "Superhero Highlights",
-    description: "Superhero comics ranked by Open Library reading-log activity; catalog subject tags may be incomplete.",
+    description:
+      "Superhero comics ranked by Open Library reading-log activity; catalog subject tags may be incomplete.",
   },
   manga: {
     title: "Completed Series",
-    description: "Popular manga marked finished by AniList, excluding titles with an unfinished direct manga sequel.",
+    description:
+      "Popular manga marked finished by AniList, excluding titles with an unfinished direct manga sequel.",
   },
 };
 
@@ -72,32 +78,61 @@ function FeaturedBooksBlock() {
     const controller = new AbortController();
     fetchFeaturedBooks(activeType, { signal: controller.signal })
       .then((result) => {
-        if (!controller.signal.aborted) setEntries((previous) => ({ ...previous, [activeType]: result }));
+        if (!controller.signal.aborted)
+          setEntries((previous) => ({ ...previous, [activeType]: result }));
       })
       .catch((fetchError) => {
-        if (!controller.signal.aborted) setErrors((previous) => ({ ...previous, [activeType]: fetchError }));
+        if (!controller.signal.aborted)
+          setErrors((previous) => ({ ...previous, [activeType]: fetchError }));
       });
     return () => controller.abort();
   }, [activeType, items, error, retryCount]);
 
   return (
     <>
-      <section className={`featuredSection featured-books featured-books--${activeType}`} aria-labelledby="featured-books-title">
+      <section
+        className={`featuredSection featured-books featured-books--${activeType}`}
+        aria-labelledby="featured-books-title"
+      >
         <div className="featuredIntro">
           <p className="categoryEyebrow">ON THE RADAR / CURRENT PICKS</p>
-          <h2 className="featuredTitle" id="featured-books-title">FEATURED BOOKS</h2>
-          <p className="featuredDescription">Discover a different selection for each type of book.</p>
+          <h2 className="featuredTitle" id="featured-books-title">
+            FEATURED BOOKS
+          </h2>
+          <p className="featuredDescription">
+            Discover a different selection for each type of book.
+          </p>
           <div className="booksSwitcher" aria-label="Featured book type">
-            <button type="button" aria-label="Previous featured book type" onClick={() => setActiveType(types[(index - 1 + types.length) % types.length])}>{"<"}</button>
-            <h3 className="categoryTitle" aria-live="polite">{BOOK_TYPES[activeType].label.toUpperCase()}</h3>
-            <button type="button" aria-label="Next featured book type" onClick={() => setActiveType(types[(index + 1) % types.length])}>{">"}</button>
+            <button
+              type="button"
+              aria-label="Previous featured book type"
+              onClick={() =>
+                setActiveType(types[(index - 1 + types.length) % types.length])
+              }
+            >
+              {"<"}
+            </button>
+            <h3 className="categoryTitle" aria-live="polite">
+              {BOOK_TYPES[activeType].label.toUpperCase()}
+            </h3>
+            <button
+              type="button"
+              aria-label="Next featured book type"
+              onClick={() => setActiveType(types[(index + 1) % types.length])}
+            >
+              {">"}
+            </button>
           </div>
         </div>
         <div className="featuredContent">
           <div className="subcategoryTag featuredNav">
-            <h3 className="subcategoryTitle">{FEATURED_BOOK_ROWS[activeType].title}</h3>
+            <h3 className="subcategoryTitle">
+              {FEATURED_BOOK_ROWS[activeType].title}
+            </h3>
           </div>
-          <p className="featuredRowDescription">{FEATURED_BOOK_ROWS[activeType].description}</p>
+          <p className="featuredRowDescription">
+            {FEATURED_BOOK_ROWS[activeType].description}
+          </p>
           {error ? (
             <ApiError
               error={error}
@@ -114,9 +149,15 @@ function FeaturedBooksBlock() {
               }}
             />
           ) : !items ? (
-            <p className="featuredLoading" role="status">Loading featured books...</p>
+            <p className="featuredLoading" role="status">
+              Loading featured books...
+            </p>
           ) : (
-            <FeaturedRow title={FEATURED_BOOK_ROWS[activeType].title} items={items} onSelect={setSelectedItem} />
+            <FeaturedRow
+              title={FEATURED_BOOK_ROWS[activeType].title}
+              items={items}
+              onSelect={setSelectedItem}
+            />
           )}
         </div>
       </section>
@@ -150,18 +191,26 @@ function BooksCategoryBlock() {
   const shelfKey = `${activeType}:${field}`;
   const images = imagesByShelf[shelfKey];
   const imageError = imageErrors[shelfKey];
-  const hasCustomGenres = field === "genres" &&
+  const hasCustomGenres =
+    field === "genres" &&
     data.genres.every((genre) => getCustomImage(genre, `book-${activeType}`));
   const getShelfImage = (value) =>
     (field === "genres" && getCustomImage(value, `book-${activeType}`)) ||
     (field === "authors" ? images?.[value]?.imageUrl : images?.[value]);
-  const hasImageFailure = imageError ||
+  const hasImageFailure =
+    imageError ||
     (images && data[field].some((value) => !getShelfImage(value))) ||
     failedImages[shelfKey]?.length > 0;
-  const imageLabel = field === "authors" ? "author images" : field === "genres" ? "genre images" : "book covers";
+  const imageLabel =
+    field === "authors"
+      ? "author images"
+      : field === "genres"
+        ? "genre images"
+        : "book covers";
 
   useEffect(() => {
-    if (hasCustomGenres || images || imageError || selectedItem) return undefined;
+    if (hasCustomGenres || images || imageError || selectedItem)
+      return undefined;
     const controller = new AbortController();
     fetchBookHomeImages(activeType, field, BOOK_TYPES[activeType][field], {
       signal: controller.signal,
@@ -173,19 +222,36 @@ function BooksCategoryBlock() {
       })
       .catch((error) => {
         if (!controller.signal.aborted) {
-          console.warn(`Could not load ${field} previews for ${activeType}:`, error);
+          console.warn(
+            `Could not load ${field} previews for ${activeType}:`,
+            error,
+          );
           if (error.partialImages) {
-            setImagesByShelf((previous) => ({ ...previous, [shelfKey]: error.partialImages }));
+            setImagesByShelf((previous) => ({
+              ...previous,
+              [shelfKey]: error.partialImages,
+            }));
           }
           setImageErrors((previous) => ({ ...previous, [shelfKey]: error }));
         }
       });
     return () => controller.abort();
-  }, [activeType, field, shelfKey, images, imageError, retryCount, selectedItem, hasCustomGenres]);
+  }, [
+    activeType,
+    field,
+    shelfKey,
+    images,
+    imageError,
+    retryCount,
+    selectedItem,
+    hasCustomGenres,
+  ]);
 
   const changeShelf = (step) => {
     setDirection(step > 0 ? "right" : "left");
-    setActiveShelf((current) => (current + step + BOOK_SHELVES.length) % BOOK_SHELVES.length);
+    setActiveShelf(
+      (current) => (current + step + BOOK_SHELVES.length) % BOOK_SHELVES.length,
+    );
   };
   const search = (item) => {
     navigateToBookResults(navigate, item);
@@ -211,85 +277,170 @@ function BooksCategoryBlock() {
 
   return (
     <>
-    <section className={`categorySection booksSection booksSection--${activeType}`}>
-      <div className="categoryIntro">
-        <p className="categoryEyebrow">03 / EXPLORE</p>
-        <h2 className="categoryTitle">BOOKS</h2>
-        <p className="categoryDescription">Explore stories, creators, and worlds with Open Library and AniList.</p>
-        <div className="bookIntroDivider" aria-hidden="true" />
-        <div className="booksSwitcher" aria-label="Book type">
-          <button type="button" aria-label="Previous book type" onClick={() => setActiveType(types[(currentIndex - 1 + types.length) % types.length])}>{"<"}</button>
-          <h3 className="categoryTitle" aria-live="polite">{data.label.toUpperCase()}</h3>
-          <button type="button" aria-label="Next book type" onClick={() => setActiveType(types[(currentIndex + 1) % types.length])}>{">"}</button>
-        </div>
-      </div>
-      <div className="subcategoriesWrapper">
-        <div className="subcategoryTag">
-          <button type="button" aria-label="Previous book subcategory" onClick={() => changeShelf(-1)}>{"<"}</button>
-          <span className="subcategoryTitle" aria-live="polite">{label.toUpperCase()}</span>
-          <button type="button" aria-label="Next book subcategory" onClick={() => changeShelf(1)}>{">"}</button>
-        </div>
-        {hasImageFailure && (
-          <div className="bookImageStatus" role="status">
-            <p>Some {imageLabel} are unavailable or couldn&apos;t be loaded.</p>
-            <button className="api-error-retry" type="button" onClick={retryImages}>Try again</button>
+      <section
+        className={`categorySection booksSection booksSection--${activeType}`}
+      >
+        <div className="categoryIntro">
+          <p className="categoryEyebrow">03 / EXPLORE</p>
+          <h2 className="categoryTitle">BOOKS</h2>
+          <p className="categoryDescription">
+            Explore stories, creators, and worlds with Open Library and AniList.
+          </p>
+          <div className="bookIntroDivider" aria-hidden="true" />
+          <div className="booksSwitcher" aria-label="Book type">
+            <button
+              type="button"
+              aria-label="Previous book type"
+              onClick={() =>
+                setActiveType(
+                  types[(currentIndex - 1 + types.length) % types.length],
+                )
+              }
+            >
+              {"<"}
+            </button>
+            <h3 className="categoryTitle" aria-live="polite">
+              {data.label.toUpperCase()}
+            </h3>
+            <button
+              type="button"
+              aria-label="Next book type"
+              onClick={() =>
+                setActiveType(types[(currentIndex + 1) % types.length])
+              }
+            >
+              {">"}
+            </button>
           </div>
-        )}
-        {!hasCustomGenres && !images && !imageError && <p className="bookImageStatus" role="status">Loading {field === "authors" ? "author photos" : "book covers"}...</p>}
-        <div className={`subcategorySection slide-${direction}`} key={shelfKey}>
-          <div className="displayList">
-            {data[field].map((value) => {
-              const imageUrl = getShelfImage(value);
-              return (
-                <div className="bookHomeEntry" key={value}>
-                  <button
-                    className={`card bookHomeCard${field === "authors" ? " bookHomeCard--author" : ""}`}
-                    type="button"
-                    onClick={() => setSelectedItem(field === "authors" && images?.[value] ? images[value] : {
-                      type: field === "authors" ? "book-author" : "book",
-                      name: value,
-                      bookType: activeType,
-                      shelf: field,
-                      imageUrl: field === "authors" ? "" : imageUrl,
-                      summary: field === "authors" ? "" : `Explore ${value} in ${data.label}.`,
-                      externalUrl: field === "authors" || activeType === "manga" ? "" : `https://openlibrary.org/search?${new URLSearchParams({
-                        [field === "genres" ? "subject" : "title"]: value,
-                      })}`,
-                    })}
-                  >
-                    <img
-                      key={retryCount}
-                      src={imageUrl || getFallbackItemImage({ type: field === "authors" ? "book-author" : "book" })}
-                      alt=""
-                      className="cardImage"
-                      loading="lazy"
-                      decoding="async"
-                      onError={(event) => {
-                        if (imageUrl &&
-                          event.currentTarget.src === new URL(imageUrl, document.baseURI).href) {
-                          setFailedImages((previous) => ({
-                            ...previous,
-                            [shelfKey]: [...new Set([...(previous[shelfKey] || []), value])],
-                          }));
+        </div>
+        <div className="subcategoriesWrapper">
+          <div className="subcategoryTag">
+            <button
+              type="button"
+              aria-label="Previous book subcategory"
+              onClick={() => changeShelf(-1)}
+            >
+              {"<"}
+            </button>
+            <span className="subcategoryTitle" aria-live="polite">
+              {label.toUpperCase()}
+            </span>
+            <button
+              type="button"
+              aria-label="Next book subcategory"
+              onClick={() => changeShelf(1)}
+            >
+              {">"}
+            </button>
+          </div>
+          {hasImageFailure && (
+            <div className="bookImageStatus" role="status">
+              <p>
+                Some {imageLabel} are unavailable or couldn&apos;t be loaded.
+              </p>
+              <button
+                className="api-error-retry"
+                type="button"
+                onClick={retryImages}
+              >
+                Try again
+              </button>
+            </div>
+          )}
+          {!hasCustomGenres && !images && !imageError && (
+            <p className="bookImageStatus" role="status">
+              Loading {field === "authors" ? "author photos" : "book covers"}...
+            </p>
+          )}
+          <div
+            className={`subcategorySection slide-${direction}`}
+            key={shelfKey}
+          >
+            <div className="displayList">
+              {data[field].map((value) => {
+                const imageUrl = getShelfImage(value);
+                return (
+                  <div className="bookHomeEntry" key={value}>
+                    <button
+                      className={`card bookHomeCard${field === "authors" ? " bookHomeCard--author" : ""}`}
+                      type="button"
+                      onClick={() =>
+                        setSelectedItem(
+                          field === "authors" && images?.[value]
+                            ? images[value]
+                            : {
+                                type:
+                                  field === "authors" ? "book-author" : "book",
+                                name: value,
+                                bookType: activeType,
+                                shelf: field,
+                                imageUrl: field === "authors" ? "" : imageUrl,
+                                summary:
+                                  field === "authors"
+                                    ? ""
+                                    : `Explore ${value} in ${data.label}.`,
+                                externalUrl:
+                                  field === "authors" || activeType === "manga"
+                                    ? ""
+                                    : `https://openlibrary.org/search?${new URLSearchParams(
+                                        {
+                                          [field === "genres"
+                                            ? "subject"
+                                            : "title"]: value,
+                                        },
+                                      )}`,
+                              },
+                        )
+                      }
+                    >
+                      <img
+                        key={retryCount}
+                        src={
+                          imageUrl ||
+                          getFallbackItemImage({
+                            type: field === "authors" ? "book-author" : "book",
+                          })
                         }
-                        event.currentTarget.onerror = null;
-                        event.currentTarget.src = getFallbackItemImage({ type: field === "authors" ? "book-author" : "book" });
-                      }}
-                    />
-                    <span className="cardName">{value}</span>
-                  </button>
-                </div>
-              );
-            })}
+                        alt=""
+                        className="cardImage"
+                        loading="lazy"
+                        decoding="async"
+                        onError={(event) => {
+                          if (
+                            imageUrl &&
+                            event.currentTarget.src ===
+                              new URL(imageUrl, document.baseURI).href
+                          ) {
+                            setFailedImages((previous) => ({
+                              ...previous,
+                              [shelfKey]: [
+                                ...new Set([
+                                  ...(previous[shelfKey] || []),
+                                  value,
+                                ]),
+                              ],
+                            }));
+                          }
+                          event.currentTarget.onerror = null;
+                          event.currentTarget.src = getFallbackItemImage({
+                            type: field === "authors" ? "book-author" : "book",
+                          });
+                        }}
+                      />
+                      <span className="cardName">{value}</span>
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
           </div>
         </div>
-      </div>
-    </section>
-    <FullCard
-      item={selectedItem}
-      onClose={() => setSelectedItem(null)}
-      onNavigate={search}
-    />
+      </section>
+      <FullCard
+        item={selectedItem}
+        onClose={() => setSelectedItem(null)}
+        onNavigate={search}
+      />
     </>
   );
 }
@@ -446,12 +597,12 @@ function FeaturedCard({ item, onSelect }) {
     item.type === "book"
       ? "Book"
       : item.type === "artist"
-      ? "Artist"
-      : item.type === "song"
-        ? "Song"
-        : item.type === "game"
-          ? "Game"
-          : "Album / EP";
+        ? "Artist"
+        : item.type === "song"
+          ? "Song"
+          : item.type === "game"
+            ? "Game"
+            : "Album / EP";
   const detail =
     item.artist ||
     item.primaryGenreName ||
@@ -469,7 +620,7 @@ function FeaturedCard({ item, onSelect }) {
 
   return (
     <button
-      className={`featuredCard${item.type === "book" ? " featuredCard--book" : ""}`}
+      className={`featuredCard${item.type === "book" ? " featuredCard--book" : ""}${item.type === "game" ? " featuredCard--game" : ""}`}
       type="button"
       onClick={() => onSelect(item)}
       aria-label={`Show details for ${item.name}`}
@@ -491,7 +642,9 @@ function FeaturedRow({ title, items, onSelect }) {
 
     const updateScrollButtons = () => {
       setCanScrollPrevious(grid.scrollLeft > 3);
-      setCanScrollNext(grid.scrollLeft + grid.clientWidth < grid.scrollWidth - 1);
+      setCanScrollNext(
+        grid.scrollLeft + grid.clientWidth < grid.scrollWidth - 1,
+      );
     };
     updateScrollButtons();
     const observer = new ResizeObserver(updateScrollButtons);
@@ -523,7 +676,11 @@ function FeaturedRow({ title, items, onSelect }) {
           >
             {"<"}
           </button>
-          <div className="featuredGrid" ref={gridRef} onScroll={updateScrollButtons}>
+          <div
+            className="featuredGrid"
+            ref={gridRef}
+            onScroll={updateScrollButtons}
+          >
             {items.map((item, index) => (
               <FeaturedCard
                 key={`${item.id || item.name}-${index}`}
@@ -543,7 +700,9 @@ function FeaturedRow({ title, items, onSelect }) {
           </button>
         </div>
       ) : (
-        <p className="featuredEmpty">No matching items are available right now.</p>
+        <p className="featuredEmpty">
+          No matching items are available right now.
+        </p>
       )}
     </div>
   );
@@ -565,7 +724,8 @@ function FeaturedCategoryBlock({
     ? [
         {
           title: "Most-charted Artists",
-          description: "Artists appearing most often across current iTunes Store charts.",
+          description:
+            "Artists appearing most often across current iTunes Store charts.",
           items: content?.artists || [],
         },
         {
@@ -617,10 +777,7 @@ function FeaturedCategoryBlock({
       >
         <div className="featuredIntro">
           <p className="categoryEyebrow">ON THE RADAR / CURRENT PICKS</p>
-          <h2
-            className="featuredTitle"
-            id={`featured-${mainCategory}-title`}
-          >
+          <h2 className="featuredTitle" id={`featured-${mainCategory}-title`}>
             FEATURED {mainCategory.toUpperCase()}
           </h2>
           <p className="featuredDescription">
@@ -654,9 +811,7 @@ function FeaturedCategoryBlock({
                   {"<"}
                 </button>
                 <div className="featuredNavHeading" aria-live="polite">
-                  <h3 className="subcategoryTitle">
-                    {activeRow.title}
-                  </h3>
+                  <h3 className="subcategoryTitle">{activeRow.title}</h3>
                   <span className="featuredPosition">
                     {activeRowIndex + 1} / {rows.length}
                   </span>
@@ -669,17 +824,12 @@ function FeaturedCategoryBlock({
                   {">"}
                 </button>
               </div>
-              <p className="featuredRowDescription">
-                {activeRow.description}
-              </p>
+              <p className="featuredRowDescription">{activeRow.description}</p>
               <div
                 className={`featuredActiveRow slide-${direction}`}
                 key={activeRow.title}
               >
-                <FeaturedRow
-                  {...activeRow}
-                  onSelect={setSelectedItem}
-                />
+                <FeaturedRow {...activeRow} onSelect={setSelectedItem} />
               </div>
             </div>
           )}
@@ -722,7 +872,14 @@ function FeaturedCategoryBlock({
  * Manages a horizontal category section (e.g., Music, Games) with
  * interactive subcategory tabs, sliding animations, item grids, and modal popups.
  */
-function CategoryBlock({ mainCategory, subcategories, customImages, isLoading, errors, onRetry }) {
+function CategoryBlock({
+  mainCategory,
+  subcategories,
+  customImages,
+  isLoading,
+  errors,
+  onRetry,
+}) {
   const subCategoryNames = Object.keys(subcategories);
 
   // State for the currently active tab, slide animation direction, and selected card modal
@@ -798,49 +955,52 @@ function CategoryBlock({ mainCategory, subcategories, customImages, isLoading, e
           >
             <div className="displayList">
               {isLoading ? (
-                <p role="status">Loading {mainCategory} {activeTab}...</p>
+                <p role="status">
+                  Loading {mainCategory} {activeTab}...
+                </p>
               ) : (
                 <>
-                {currentItems.length > 0 ? (
-                currentItems.map((item, i) => (
-                  <div
-                    key={`${item.id || item.name}-${i}`}
-                    className="card"
-                    onClick={() => setSelectedItem(item)} // Opens the FullCard modal on click
-                    role="button"
-                    tabIndex={0}
-                  >
-                    <img
-                      src={getItemImage(item, customImages)}
-                      alt={item.name}
-                      className={`cardImage${item.type === "artist" ? " artistImage" : ""}`}
-                      loading="lazy"
-                      decoding="async"
-                      onError={(event) => {
-                        event.currentTarget.onerror = null;
-                        event.currentTarget.src = getFallbackItemImage(item);
-                      }}
-                    />
-                    <p className="cardName">{item.name}</p>
-                  </div>
-                ))
-                ) : !errors?.[activeTab] && (
-                  <p>No {activeTab} are available right now.</p>
-                )}
-                {errors?.[activeTab] && (
-                  <div className="homeContentError">
-                    {currentItems.length > 0 && (
-                      <p>Some items couldn&apos;t be loaded.</p>
-                    )}
-                    <ApiError
-                      error={errors[activeTab]}
-                      category={mainCategory}
-                      context={`Home ${mainCategory} ${activeTab}`}
-                      onRetry={onRetry}
-                      compact
-                    />
-                  </div>
-                )}
+                  {currentItems.length > 0
+                    ? currentItems.map((item, i) => (
+                        <div
+                          key={`${item.id || item.name}-${i}`}
+                          className="card"
+                          onClick={() => setSelectedItem(item)} // Opens the FullCard modal on click
+                          role="button"
+                          tabIndex={0}
+                        >
+                          <img
+                            src={getItemImage(item, customImages)}
+                            alt={item.name}
+                            className={`cardImage${item.type === "artist" ? " artistImage" : ""}${item.type === "game" ? " gameImage" : ""}`}
+                            loading="lazy"
+                            decoding="async"
+                            onError={(event) => {
+                              event.currentTarget.onerror = null;
+                              event.currentTarget.src =
+                                getFallbackItemImage(item);
+                            }}
+                          />
+                          <p className="cardName">{item.name}</p>
+                        </div>
+                      ))
+                    : !errors?.[activeTab] && (
+                        <p>No {activeTab} are available right now.</p>
+                      )}
+                  {errors?.[activeTab] && (
+                    <div className="homeContentError">
+                      {currentItems.length > 0 && (
+                        <p>Some items couldn&apos;t be loaded.</p>
+                      )}
+                      <ApiError
+                        error={errors[activeTab]}
+                        category={mainCategory}
+                        context={`Home ${mainCategory} ${activeTab}`}
+                        onRetry={onRetry}
+                        compact
+                      />
+                    </div>
+                  )}
                 </>
               )}
             </div>
@@ -891,8 +1051,14 @@ export default function Home() {
     music: null,
     games: null,
   });
-  const [isFeaturedLoading, setIsFeaturedLoading] = useState({ music: true, games: true });
-  const [featuredRetryCount, setFeaturedRetryCount] = useState({ music: 0, games: 0 });
+  const [isFeaturedLoading, setIsFeaturedLoading] = useState({
+    music: true,
+    games: true,
+  });
+  const [featuredRetryCount, setFeaturedRetryCount] = useState({
+    music: 0,
+    games: 0,
+  });
   const [homeLoading, setHomeLoading] = useState({ music: true, games: true });
   const [homeErrors, setHomeErrors] = useState({ music: {}, games: {} });
   const [homeRetryCount, setHomeRetryCount] = useState({ music: 0, games: 0 });
@@ -908,14 +1074,18 @@ export default function Home() {
       })
       .catch((error) => {
         console.error("Could not load home music:", error);
-        if (active) setHomeErrors((prev) => ({
-          ...prev, music: { genres: error, artists: error, albums: error },
-        }));
+        if (active)
+          setHomeErrors((prev) => ({
+            ...prev,
+            music: { genres: error, artists: error, albums: error },
+          }));
       })
       .finally(() => {
         if (active) setHomeLoading((prev) => ({ ...prev, music: false }));
       });
-    return () => { active = false; };
+    return () => {
+      active = false;
+    };
   }, [homeRetryCount.music]);
 
   useEffect(() => {
@@ -930,7 +1100,8 @@ export default function Home() {
         if (controller.signal.aborted) return;
         console.error("Could not load home games:", error);
         setHomeErrors((prev) => ({
-          ...prev, games: { genres: error, popular: error, consoles: error },
+          ...prev,
+          games: { genres: error, popular: error, consoles: error },
         }));
       })
       .finally(() => {
@@ -957,7 +1128,9 @@ export default function Home() {
       .finally(() => {
         if (active) setIsFeaturedLoading((prev) => ({ ...prev, music: false }));
       });
-    return () => { active = false; };
+    return () => {
+      active = false;
+    };
   }, [featuredRetryCount.music]);
 
   useEffect(() => {
@@ -1162,9 +1335,13 @@ export default function Home() {
                 error={featuredErrors[mainCategory]}
                 isLoading={isFeaturedLoading[mainCategory]}
                 onRetry={() => {
-                  setIsFeaturedLoading((prev) => ({ ...prev, [mainCategory]: true }));
+                  setIsFeaturedLoading((prev) => ({
+                    ...prev,
+                    [mainCategory]: true,
+                  }));
                   setFeaturedRetryCount((prev) => ({
-                    ...prev, [mainCategory]: prev[mainCategory] + 1,
+                    ...prev,
+                    [mainCategory]: prev[mainCategory] + 1,
                   }));
                 }}
               />
@@ -1177,7 +1354,8 @@ export default function Home() {
                 onRetry={() => {
                   setHomeLoading((prev) => ({ ...prev, [mainCategory]: true }));
                   setHomeRetryCount((prev) => ({
-                    ...prev, [mainCategory]: prev[mainCategory] + 1,
+                    ...prev,
+                    [mainCategory]: prev[mainCategory] + 1,
                   }));
                 }}
               />

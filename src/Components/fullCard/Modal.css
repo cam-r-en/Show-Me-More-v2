@@ -111,6 +111,13 @@
   object-fit: cover;
 }
 
+.modal-image-game-cover {
+  width: min(100%, 240px);
+  height: auto;
+  max-height: none;
+  object-fit: contain;
+}
+
 .modal-image-artist {
   height: auto;
   max-height: none;
@@ -397,9 +404,8 @@
 .modal-cover-placeholder {
   display: block;
   width: 100%;
-  aspect-ratio: 1;
-  object-fit: cover;
-  border-radius: 4px;
+  object-fit: contain;
+  border-radius: 5px;
 }
 
 .modal-cover-grid img.modal-featured-book-cover {

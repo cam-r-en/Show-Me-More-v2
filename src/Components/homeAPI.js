@@ -41,7 +41,10 @@ let homeGameCacheWarningShown = false;
 
 function warnHomeGameCache(error) {
   if (!homeGameCacheWarningShown) {
-    console.warn("Home game cache is unavailable; IGDB requests may be repeated:", error);
+    console.warn(
+      "Home game cache is unavailable; IGDB requests may be repeated:",
+      error,
+    );
     homeGameCacheWarningShown = true;
   }
 }
@@ -57,7 +60,8 @@ function readHomeGameCache(key, isValid) {
       entry.savedAt > Date.now() ||
       Date.now() - entry.savedAt >= HOME_GAME_CACHE_TTL_MS ||
       !isValid(entry.value)
-    ) return null;
+    )
+      return null;
     return entry.value;
   } catch (error) {
     warnHomeGameCache(error);
@@ -77,12 +81,15 @@ function writeHomeGameCache(key, value) {
 }
 
 async function cachedHomeGameContent(key, isValid, load, signal) {
-  if (signal?.aborted) throw new DOMException("Request cancelled.", "AbortError");
+  if (signal?.aborted)
+    throw new DOMException("Request cancelled.", "AbortError");
   const cached = readHomeGameCache(key, isValid);
   if (cached !== null) return cached;
   const value = await load();
-  if (signal?.aborted) throw new DOMException("Request cancelled.", "AbortError");
-  if (!isValid(value)) throw new Error("IGDB returned invalid home game content.");
+  if (signal?.aborted)
+    throw new DOMException("Request cancelled.", "AbortError");
+  if (!isValid(value))
+    throw new Error("IGDB returned invalid home game content.");
   writeHomeGameCache(key, value);
   return value;
 }
@@ -135,27 +142,33 @@ export const customImages = {
   },
   "book-standard": {
     Fantasy: "imgs/Books/Standard Books/Genres - Fantasy [SB].png",
-    "Science fiction": "imgs/Books/Standard Books/Genres - Science Fiction [SB].png",
+    "Science fiction":
+      "imgs/Books/Standard Books/Genres - Science Fiction [SB].png",
     Mystery: "imgs/Books/Standard Books/Genres - Mystery [SB].png",
     Romance: "imgs/Books/Standard Books/Genres - Romance [SB].png",
     Horror: "imgs/Books/Standard Books/Genres - Horror [SB].png",
-    "Historical fiction": "imgs/Books/Standard Books/Genres - Historical Fiction [SB].png",
+    "Historical fiction":
+      "imgs/Books/Standard Books/Genres - Historical Fiction [SB].png",
     Biography: "imgs/Books/Standard Books/Genres - Biography [SB].png",
     Thriller: "imgs/Books/Standard Books/Genres - Thriller [SB].png",
     Adventure: "imgs/Books/Standard Books/Genres - Adventure [SB].png",
-    "Literary fiction": "imgs/Books/Standard Books/Genres - Literary Fiction [SB].png",
+    "Literary fiction":
+      "imgs/Books/Standard Books/Genres - Literary Fiction [SB].png",
   },
   "book-comics": {
     Superheroes: "imgs/Books/Comics & Graphic Novels/Genres - SH [C&GN].png",
     Fantasy: "imgs/Books/Comics & Graphic Novels/Genres - Fantasy [C&GN].png",
-    "Science fiction": "imgs/Books/Comics & Graphic Novels/Genres - Science Fiction [C&GN].png",
+    "Science fiction":
+      "imgs/Books/Comics & Graphic Novels/Genres - Science Fiction [C&GN].png",
     Horror: "imgs/Books/Comics & Graphic Novels/Genres - Horror [C&GN].png",
-    Adventure: "imgs/Books/Comics & Graphic Novels/Genres - Adventure [C&GN].png",
+    Adventure:
+      "imgs/Books/Comics & Graphic Novels/Genres - Adventure [C&GN].png",
     Mystery: "imgs/Books/Comics & Graphic Novels/Genres - Mystery [C&GN].png",
     Humor: "imgs/Books/Comics & Graphic Novels/Genres - Humor [C&GN].png",
     Memoir: "imgs/Books/Comics & Graphic Novels/Genres - Memoir [C&GN].png",
     Crime: "imgs/Books/Comics & Graphic Novels/Genres - Crime [C&GN].png",
-    "Historical fiction": "imgs/Books/Comics & Graphic Novels/Genres - Historical History [C&GN].png",
+    "Historical fiction":
+      "imgs/Books/Comics & Graphic Novels/Genres - Historical History [C&GN].png",
   },
   "book-manga": {
     Action: "imgs/Books/Manga/Genres - Action [M].png",
@@ -167,13 +180,16 @@ export const customImages = {
     Sports: "imgs/Books/Manga/Genres - Sports [M].png",
     Mystery: "imgs/Books/Manga/Genres - Mystery [M].png",
     Comedy: "imgs/Books/Manga/Genres - Comedy [M].png",
-    "Historical fiction": "imgs/Books/Manga/Genres - Historical Fiction [M].png",
+    "Historical fiction":
+      "imgs/Books/Manga/Genres - Historical Fiction [M].png",
   },
   globals: {
-    Mobile: "https://i.etsystatic.com/42571958/r/il/dc037c/5669149603/il_1080xN.5669149603_lf6q.jpg",
+    Mobile:
+      "https://i.etsystatic.com/42571958/r/il/dc037c/5669149603/il_1080xN.5669149603_lf6q.jpg",
     "Kanye West":
       "https://i.guim.co.uk/img/static/sys-images/Guardian/Pix/pictures/2015/6/19/1434708090471/1c912231-6c94-4b10-afa3-8828f5a3ed7f-620x372.jpeg?width=465&dpr=1&s=none&crop=none",
-      "MIKE DEAN": "https://www.rollingstone.com/wp-content/uploads/2025/10/Mike-Dean-LEAD.jpg",
+    "MIKE DEAN":
+      "https://www.rollingstone.com/wp-content/uploads/2025/10/Mike-Dean-LEAD.jpg",
     Steam:
       "https://store.fastly.steamstatic.com/public/shared/images/responsive/steam_share_image.jpg",
     Nintendo:
@@ -181,12 +197,6 @@ export const customImages = {
     Playstation:
       "https://static0.srcdn.com/wordpress/wp-content/uploads/2025/08/playstation-logo-shapes.jpg?w=1600&h=1200&fit=crop",
     Xbox: "https://static0.polygonimages.com/wordpress/wp-content/uploads/chorus/uploads/chorus_asset/file/23179404/jbareham_220118_ecl1087_stock_xbox_0002.jpg",
-    "Grand Theft Auto V":
-      "https://www.chromethemer.com/download/hd-wallpapers/gta-5-trunk-1920x1080.jpg",
-    "Fortnite: Save The World":
-      "https://images2.minutemediacdn.com/image/upload/c_crop,w_1280,h_720,x_0,y_0/c_fill,w_720,ar_16:9,f_auto,q_auto,g_auto/images/voltaxMediaLibrary/mmsport/esports_illustrated/01jbd16xm5dvta24j9dc.jpg",
-    "Super Mario Odyssey":
-      "https://media.cnn.com/api/v1/images/stellar/prod/171026154128-super-mario-pic-1.jpg?q=w_1600,h_1600,x_0,y_0,c_fill",
   },
 };
 // Shared by artist cards and autocomplete when providers have no artwork.
@@ -271,11 +281,13 @@ export async function resolveSpotifyArtistIdentity(artistName, token) {
           limit: "10",
         });
         const url = `https://api.spotify.com/v1/search?${params.toString()}`;
-        const response = await cachedPublicResponse(url,
-          () => fetch(url, {
-            headers: { Authorization: `Bearer ${token}` },
-            signal: controller.signal,
-          }),
+        const response = await cachedPublicResponse(
+          url,
+          () =>
+            fetch(url, {
+              headers: { Authorization: `Bearer ${token}` },
+              signal: controller.signal,
+            }),
           controller.signal,
         );
         if (!response.ok) {
@@ -330,7 +342,9 @@ export async function resolveArtistImage(
   const canonicalName = artistNameAmbiguous
     ? artistName
     : formatArtistDisplayName(artistName);
-  const custom = artistNameAmbiguous ? null : getCustomImage(canonicalName, "music");
+  const custom = artistNameAmbiguous
+    ? null
+    : getCustomImage(canonicalName, "music");
   if (custom) return custom;
 
   try {
@@ -341,7 +355,10 @@ export async function resolveArtistImage(
     );
     if (deezerImage) return deezerImage;
   } catch (error) {
-    console.warn(`Could not load the Deezer image for ${canonicalName}:`, error);
+    console.warn(
+      `Could not load the Deezer image for ${canonicalName}:`,
+      error,
+    );
   }
 
   if (artistNameAmbiguous) return FALLBACK_ARTIST_IMAGE;
@@ -358,7 +375,10 @@ export async function resolveArtistImage(
       const wikiDetails = await fetchWikipediaArtistSummary(canonicalName);
       if (wikiDetails.imageUrl) return wikiDetails.imageUrl;
     } catch (error) {
-      console.warn(`Could not load the Wikipedia image for ${canonicalName}:`, error);
+      console.warn(
+        `Could not load the Wikipedia image for ${canonicalName}:`,
+        error,
+      );
     }
   }
 
@@ -429,9 +449,8 @@ async function fetchAppleMusicChart(chartType) {
       releaseDate: entry["im:releaseDate"]?.label || null,
       artworkUrl100: images[images.length - 1]?.label || "",
       url:
-        links.find(
-          (link) => link.attributes?.rel === "alternate",
-        )?.attributes?.href ||
+        links.find((link) => link.attributes?.rel === "alternate")?.attributes
+          ?.href ||
         entry.id?.label ||
         "",
       genres: categories
@@ -504,7 +523,8 @@ function getChartArtists(songEntries, albumEntries) {
 
       existing.chartAppearances += 1;
       existing.chartPositionScore += entries.length - index;
-      if (!existing.artistId && entry.artistId) existing.artistId = entry.artistId;
+      if (!existing.artistId && entry.artistId)
+        existing.artistId = entry.artistId;
       if (!existing.externalUrl && entry.artistUrl) {
         existing.externalUrl = entry.artistUrl;
       }
@@ -592,9 +612,7 @@ async function fetchIgdbFeaturedGames(filters, exclusivePlatformIds, signal) {
   });
   let nextParams = params;
   let pagesFetched = 0;
-  const maxPages = exclusivePlatformIds
-    ? FEATURED_EXCLUSIVE_GAME_MAX_PAGES
-    : 1;
+  const maxPages = exclusivePlatformIds ? FEATURED_EXCLUSIVE_GAME_MAX_PAGES : 1;
   const games = [];
 
   while (
@@ -632,7 +650,9 @@ async function fetchIgdbFeaturedGames(filters, exclusivePlatformIds, signal) {
           rating: game.rating ? `${game.rating}/5` : null,
           esrbRating: game.esrb_rating?.name || null,
           genres: game.genres?.map((genre) => genre.slug || genre.name) || [],
-          developers: game.developers?.map((developer) => developer.name).join(", ") || null,
+          developers:
+            game.developers?.map((developer) => developer.name).join(", ") ||
+            null,
           platforms:
             game.platforms
               ?.map((platform) => platform.platform?.name)
@@ -644,7 +664,10 @@ async function fetchIgdbFeaturedGames(filters, exclusivePlatformIds, signal) {
 
     if (exclusivePlatformIds && typeof data.next === "string") {
       const next = new URL(data.next);
-      if (next.origin !== new URL(import.meta.env.VITE_IGDB_WORKER_URL).origin || next.pathname !== "/games") {
+      if (
+        next.origin !== new URL(import.meta.env.VITE_IGDB_WORKER_URL).origin ||
+        next.pathname !== "/games"
+      ) {
         throw new Error("IGDB returned an invalid featured games page.");
       }
       nextParams = next.searchParams;
@@ -669,31 +692,39 @@ export async function fetchFeaturedGameContent(signal) {
     const decadeRange = `${FEATURED_GAME_DECADE_START_YEAR}-01-01,${todayDate}`;
     const [popularByConsole, popularSteam] = await Promise.all([
       Promise.all(
-        FEATURED_GAME_CONSOLES.map(async ({
-          name,
-          platformIds,
-          allowedPlatformIds,
-        }) => ({
-          platform: name,
-          items: await cachedHomeGameContent(
-            `featured:${name}`,
-            Array.isArray,
-            () => fetchIgdbFeaturedGames({
-              dates: decadeRange,
-              ordering: "-added",
-              platforms: [...new Set(platformIds)].join(","),
-            }, allowedPlatformIds, controller.signal),
-            controller.signal,
-          ),
-        })),
+        FEATURED_GAME_CONSOLES.map(
+          async ({ name, platformIds, allowedPlatformIds }) => ({
+            platform: name,
+            items: await cachedHomeGameContent(
+              `featured:${name}`,
+              Array.isArray,
+              () =>
+                fetchIgdbFeaturedGames(
+                  {
+                    dates: decadeRange,
+                    ordering: "-added",
+                    platforms: [...new Set(platformIds)].join(","),
+                  },
+                  allowedPlatformIds,
+                  controller.signal,
+                ),
+              controller.signal,
+            ),
+          }),
+        ),
       ),
       cachedHomeGameContent(
         "featured:Steam",
         Array.isArray,
-        () => fetchIgdbFeaturedGames({
-          ordering: "-added",
-          platforms: String(PLATFORM_IDS.pc[0]),
-        }, undefined, controller.signal),
+        () =>
+          fetchIgdbFeaturedGames(
+            {
+              ordering: "-added",
+              platforms: String(PLATFORM_IDS.pc[0]),
+            },
+            undefined,
+            controller.signal,
+          ),
         controller.signal,
       ),
     ]);
@@ -747,19 +778,21 @@ export async function fetchHomeMusicContent() {
   ];
 
   const [genresData, artistsData, albumsData] = await Promise.all([
-    Promise.all(chosenGenres.map(async (genre) => {
-      const formattedName = formatGenreName(genre);
-      const customImg = getCustomImage(formattedName, "music");
+    Promise.all(
+      chosenGenres.map(async (genre) => {
+        const formattedName = formatGenreName(genre);
+        const customImg = getCustomImage(formattedName, "music");
 
-      return createHomeItem(
-        genre,
-        formattedName,
-        "genre",
-        customImg,
-        FALLBACK_ALBUM_IMAGE,
-        {},
-      );
-    })),
+        return createHomeItem(
+          genre,
+          formattedName,
+          "genre",
+          customImg,
+          FALLBACK_ALBUM_IMAGE,
+          {},
+        );
+      }),
+    ),
     Promise.all(
       chosenArtists.map(async (artistName) => {
         const { items } = await searchItunes("musicArtist", artistName, {
@@ -808,8 +841,7 @@ export async function fetchHomeMusicContent() {
               normalizeArtistName(artist),
         );
         let albumData =
-          exactMatches.find((item) => item.artworkUrl100) ||
-          exactMatches[0];
+          exactMatches.find((item) => item.artworkUrl100) || exactMatches[0];
         if (!albumData) {
           let artistRecord = items.find(
             (item) =>
@@ -850,10 +882,7 @@ export async function fetchHomeMusicContent() {
             ? await searchSpotifyItem("album", album, artist, spotifyToken)
             : null;
         let artistGenre = "";
-        if (
-          !albumData?.primaryGenreName &&
-          !spotifyAlbum?.genres?.length
-        ) {
+        if (!albumData?.primaryGenreName && !spotifyAlbum?.genres?.length) {
           try {
             const artistResults = await searchItunes("musicArtist", artist, {
               limit: 50,
@@ -899,9 +928,7 @@ export async function fetchHomeMusicContent() {
                   ? [artistGenre]
                   : [],
             trackCount,
-            itemCount: trackCount
-              ? `${trackCount} tracks`
-              : null,
+            itemCount: trackCount ? `${trackCount} tracks` : null,
             releaseDate:
               albumData?.releaseDate?.slice(0, 10) ||
               spotifyAlbum?.releaseDate ||
@@ -925,16 +952,37 @@ export async function fetchHomeMusicContent() {
 // Load each curated game item independently so partial provider failures remain visible.
 export async function fetchHomeGameContent(signal) {
   const chosenGameGenres = [
-    "action", "adventure", "platformer", "shooter", "simulation",
-    "fighting", "racing", "casual", "indie", "sports",
+    "action",
+    "adventure",
+    "platformer",
+    "shooter",
+    "simulation",
+    "fighting",
+    "racing",
+    "casual",
+    "indie",
+    "sports",
   ];
   const chosenGames = [
-    "grand-theft-auto-v", "call-of-duty", "the-last-of-us", "minecraft--1",
-    "marvels-spider-man", "super-mario-odyssey", "resident-evil-4",
-    "borderlands-2", "the-legend-of-zelda-breath-of-the-wild", "fortnite",
+    "grand-theft-auto-v",
+    "call-of-duty",
+    "the-last-of-us",
+    "minecraft--1",
+    "marvels-spider-man",
+    "super-mario-odyssey",
+    "resident-evil-4",
+    "borderlands-2",
+    "the-legend-of-zelda-breath-of-the-wild",
+    "fortnite",
   ];
   const chosenConsoleIds = [6, 48, 49, 130, 39];
-  const chosenConsoleNames = ["Steam", "Playstation", "Xbox", "Nintendo", "Mobile"];
+  const chosenConsoleNames = [
+    "Steam",
+    "Playstation",
+    "Xbox",
+    "Nintendo",
+    "Mobile",
+  ];
 
   const fetchHomeGameItem = async (path) => {
     return cachedHomeGameContent(
@@ -951,12 +999,16 @@ export async function fetchHomeGameContent(signal) {
       chosenConsoleIds.map((id) => fetchHomeGameItem(`/platforms/${id}`)),
     ].map((requests) => Promise.allSettled(requests)),
   );
-  if (signal?.aborted) throw new DOMException("Request cancelled.", "AbortError");
+  if (signal?.aborted)
+    throw new DOMException("Request cancelled.", "AbortError");
   const [genreResults, gameResults, consoleResults] = sections;
   const sectionError = (results) => {
     const failed = results.filter((result) => result.status === "rejected");
     if (failed.length) {
-      console.warn("Some IGDB home content could not be loaded:", failed[0].reason);
+      console.warn(
+        "Some IGDB home content could not be loaded:",
+        failed[0].reason,
+      );
       return failed[0].reason;
     }
     return null;
@@ -1027,17 +1079,19 @@ export async function fetchHomeGameContent(signal) {
     const customImg = getCustomImage(consoleName, "globals");
     const description = getConsoleDescription(consoleName, console);
 
-    return [{
-      ...console,
-      type: "console",
-      name: consoleName,
-      platformIds: PLATFORM_IDS[family] || [console.id],
-      description,
-      summary: description,
-      image_background:
-        customImg || console.image_background || FALLBACK_ALBUM_IMAGE,
-      imageUrl: customImg || console.image_background || FALLBACK_ALBUM_IMAGE,
-    }];
+    return [
+      {
+        ...console,
+        type: "console",
+        name: consoleName,
+        platformIds: PLATFORM_IDS[family] || [console.id],
+        description,
+        summary: description,
+        image_background:
+          customImg || console.image_background || FALLBACK_ALBUM_IMAGE,
+        imageUrl: customImg || console.image_background || FALLBACK_ALBUM_IMAGE,
+      },
+    ];
   });
 
   return {

@@ -17,10 +17,19 @@ import "./Results.css";
 const PAGE_SIZE = 30; // Number of items fetched per "Load More" click
 const getResultImage = (item) =>
   getHighResolutionArtworkUrl(
-    item.imageUrl || (["game", "book", "book-author"].includes(item.type) ? getFallbackItemImage(item) : ""),
+    item.imageUrl ||
+      (["game", "book", "book-author"].includes(item.type)
+        ? getFallbackItemImage(item)
+        : ""),
   );
 const getResultImageClass = (item) =>
-  item.type === "book" ? "bookImage" : ["artist", "book-author"].includes(item.type) ? "artistImage" : undefined;
+  item.type === "game"
+    ? "gameImage"
+    : item.type === "book"
+      ? "bookImage"
+      : ["artist", "book-author"].includes(item.type)
+        ? "artistImage"
+        : undefined;
 const handleResultImageError = (event, item) => {
   event.currentTarget.onerror = null;
   event.currentTarget.src = getFallbackItemImage(item);
@@ -28,13 +37,15 @@ const handleResultImageError = (event, item) => {
 
 function getSelectedFilterValues(values) {
   const options = Array.isArray(values) ? values : values ? [values] : [];
-  return [...new Set(
-    options
-      .filter(
-        (value) => value !== null && value !== undefined && value !== "",
-      )
-      .map(String),
-  )];
+  return [
+    ...new Set(
+      options
+        .filter(
+          (value) => value !== null && value !== undefined && value !== "",
+        )
+        .map(String),
+    ),
+  ];
 }
 
 function ResultsLoading({ searchData }) {
@@ -42,26 +53,27 @@ function ResultsLoading({ searchData }) {
   const subcategory = (searchData.subcategory || "").toLowerCase();
   const isArtistImageSearch =
     searchData.category === "Music" && /artist|genre/.test(subcategory);
-  const content = searchData.category === "Games"
-    ? { items: "games", images: "game artwork" }
-    : searchData.category === "Music"
-      ? {
-          items: subcategory.includes("artist")
-            ? "artists"
-            : subcategory.includes("album")
-              ? "albums"
-              : subcategory.includes("song")
-                ? "songs"
-                : "music",
-          images: subcategory.includes("artist")
-            ? "artist images"
-            : subcategory.includes("album")
-              ? "album covers"
-              : subcategory.includes("song")
-                ? "song artwork"
-                : "music artwork",
-        }
-      : { items: "results", images: "artwork" };
+  const content =
+    searchData.category === "Games"
+      ? { items: "games", images: "game artwork" }
+      : searchData.category === "Music"
+        ? {
+            items: subcategory.includes("artist")
+              ? "artists"
+              : subcategory.includes("album")
+                ? "albums"
+                : subcategory.includes("song")
+                  ? "songs"
+                  : "music",
+            images: subcategory.includes("artist")
+              ? "artist images"
+              : subcategory.includes("album")
+                ? "album covers"
+                : subcategory.includes("song")
+                  ? "song artwork"
+                  : "music artwork",
+          }
+        : { items: "results", images: "artwork" };
   const messages = [
     `Loading ${content.items}...`,
     "Finding some good picks...",
@@ -157,7 +169,7 @@ export default function Results() {
           initialOffsets[index] =
             searchData.category === "Games"
               ? group.items?.length || 100
-              : group.rawCount ?? PAGE_SIZE;
+              : (group.rawCount ?? PAGE_SIZE);
           initialCounts[index] = group.items?.length || 0;
           initialExhausted[index] =
             typeof group.hasMore === "boolean"
@@ -171,7 +183,6 @@ export default function Results() {
         setExhaustedGroups(initialExhausted);
         setInitialItemCounts(initialCounts);
         setCollapsedGroups({});
-
       } catch (err) {
         if (!controller.signal.aborted) setError(err);
       } finally {
@@ -256,9 +267,10 @@ export default function Results() {
     try {
       if (["Games", "Books"].includes(location.state?.category)) {
         // Game and book groups carry their own provider request and page number.
-        const fetchMore = location.state.category === "Books"
-          ? fetchMoreBookResults
-          : fetchMoreGameResults;
+        const fetchMore =
+          location.state.category === "Books"
+            ? fetchMoreBookResults
+            : fetchMoreGameResults;
         const moreResults = await fetchMore(results[groupIndex], {
           signal: searchControllerRef.current?.signal,
         });
@@ -302,7 +314,9 @@ export default function Results() {
           setResults((prevResults) => {
             const newResults = [...prevResults];
             const currentGroupItems = newResults[groupIndex].items;
-            const existingIds = new Set(currentGroupItems.map((item) => item.id));
+            const existingIds = new Set(
+              currentGroupItems.map((item) => item.id),
+            );
             const uniqueNewItems = moreResults.items.filter(
               (item) => !existingIds.has(item.id),
             );
@@ -395,8 +409,9 @@ export default function Results() {
       )}
 
       {/* Grouped Subgenres */}
-      {results.length === 0 ? (<p className="no-results"> No results found. </p>)
-      : isGrouped ? (
+      {results.length === 0 ? (
+        <p className="no-results"> No results found. </p>
+      ) : isGrouped ? (
         results.map((group, groupIndex) => {
           const groupKey = group.subgenreName || groupIndex;
           const isExhausted = exhaustedGroups[groupIndex];
@@ -407,7 +422,8 @@ export default function Results() {
           const visibleItems = isCollapsed
             ? group.items.slice(0, initialItemCount)
             : group.items;
-          const sourceItems = group.sourceItems || (group.sourceItem ? [group.sourceItem] : []);
+          const sourceItems =
+            group.sourceItems || (group.sourceItem ? [group.sourceItem] : []);
 
           return (
             <div
@@ -428,8 +444,12 @@ export default function Results() {
                 /* Show the exact searched card separately from the recommendations below it. */
                 <div className="sourceItemSection">
                   <p className="sourceItemLabel">Searched item</p>
-                  {group.sourceNote && <p className="book-source-note">{group.sourceNote}</p>}
-                  <div className={`r-card-grid sourceItemGrid${group.sourceItems ? " book-source-grid" : ""}`}>
+                  {group.sourceNote && (
+                    <p className="book-source-note">{group.sourceNote}</p>
+                  )}
+                  <div
+                    className={`r-card-grid sourceItemGrid${group.sourceItems ? " book-source-grid" : ""}`}
+                  >
                     {sourceItems.map((sourceItem, sourceIndex) => (
                       <div
                         key={sourceItem.id || sourceIndex}
@@ -443,7 +463,9 @@ export default function Results() {
                             alt={sourceItem.title}
                             loading="lazy"
                             decoding="async"
-                            onError={(event) => handleResultImageError(event, sourceItem)}
+                            onError={(event) =>
+                              handleResultImageError(event, sourceItem)
+                            }
                             className={getResultImageClass(sourceItem)}
                           />
                         )}
@@ -456,19 +478,22 @@ export default function Results() {
                           )}
                         </div>
                       </div>
-                      ))}
+                    ))}
                   </div>
                   <div className="resultsDivider" role="separator">
-                    <span>{group.recommendationLabel || "Similar results"}</span>
+                    <span>
+                      {group.recommendationLabel || "Similar results"}
+                    </span>
                   </div>
                 </div>
               )}
 
               {group.items.length === 0 && (
                 <p className="no-results">
-                  {group.emptyMessage || (group.recommendationLabel
-                    ? `No ${group.recommendationLabel.toLowerCase()} found.`
-                    : "No similar results found.")}
+                  {group.emptyMessage ||
+                    (group.recommendationLabel
+                      ? `No ${group.recommendationLabel.toLowerCase()} found.`
+                      : "No similar results found.")}
                 </p>
               )}
 
@@ -590,7 +615,10 @@ export default function Results() {
 
           setSelectedItem(null);
 
-          if (location.state?.category === "Books" || itemToNavigate.type === "book") {
+          if (
+            location.state?.category === "Books" ||
+            itemToNavigate.type === "book"
+          ) {
             const isBookAuthor = itemToNavigate.type === "book-author";
             navigate("/results", {
               state: {

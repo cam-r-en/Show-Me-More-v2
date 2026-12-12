@@ -495,6 +495,12 @@
   background: #0c100d;
 }
 
+.r-card img.gameImage {
+  height: auto;
+  aspect-ratio: auto;
+  object-fit: contain;
+}
+
 .sourceItemCard.r-card img {
   width: clamp(56px, 18vw, 80px);
 }

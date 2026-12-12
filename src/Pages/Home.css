@@ -684,6 +684,12 @@
   flex-shrink: 0;
   object-fit: contain;
 }
+.featuredCard--game img,
+.cardImage.gameImage {
+  height: auto;
+  aspect-ratio: auto;
+  object-fit: contain;
+}
 
 .featuredCardKind {
   color: color-mix(in srgb, var(--section-accent) 75%, white);

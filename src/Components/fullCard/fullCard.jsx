@@ -21,10 +21,10 @@ function getCardIdentityKeys(item) {
   const type = String(item.type || item.mediaType || "").toLowerCase();
   const identity =
     type === "song"
-      ? item.trackId ?? item.id
+      ? (item.trackId ?? item.id)
       : type === "album"
-        ? item.collectionId ?? item.id
-        : item.id ?? item.slug;
+        ? (item.collectionId ?? item.id)
+        : (item.id ?? item.slug);
   const keys = new Set();
   if (identity !== undefined && identity !== null) {
     keys.add(`${type}:id:${String(identity).toLowerCase()}`);
@@ -64,9 +64,7 @@ function SongPreviewPlayer({ src, name, isActive }) {
   const [currentTime, setCurrentTime] = useState(0);
   const [duration, setDuration] = useState(0);
   const [playbackError, setPlaybackError] = useState(false);
-  const progress = duration
-    ? Math.min((currentTime / duration) * 100, 100)
-    : 0;
+  const progress = duration ? Math.min((currentTime / duration) * 100, 100) : 0;
 
   useEffect(() => {
     if (isActive) return;
@@ -199,7 +197,9 @@ function FullCardPanel({
   const { displayItem, isLoading } = useItemDetails(item, detailsRetry);
   const imageSrc = getItemImage(
     displayItem,
-    displayItem.type === "artist" && displayItem.artistNameAmbiguous ? {} : customImages,
+    displayItem.type === "artist" && displayItem.artistNameAmbiguous
+      ? {}
+      : customImages,
   );
   const details = getItemDetails(displayItem);
   const externalUrl =
@@ -210,7 +210,8 @@ function FullCardPanel({
     displayItem.external_urls?.spotify;
   const isMusicCover = ["album", "song"].includes(displayItem.type);
   const isArtist =
-    displayItem.type === "artist" || displayItem.type === "book-author" ||
+    displayItem.type === "artist" ||
+    displayItem.type === "book-author" ||
     (displayItem.type === "book" && displayItem.shelf === "authors");
   const isBookCover = displayItem.type === "book" && !isArtist;
 
@@ -224,9 +225,7 @@ function FullCardPanel({
           event.animationName === "modalCardReopen" ||
           event.animationName === "mobileModalCardReopen"
         ) {
-          event.currentTarget.classList.remove(
-            "modal-stack-card--reopening",
-          );
+          event.currentTarget.classList.remove("modal-stack-card--reopening");
         }
       }}
       aria-hidden={!isActive}
@@ -246,7 +245,7 @@ function FullCardPanel({
       <img
         src={imageSrc}
         alt={displayItem.name || displayItem.title}
-        className={`modal-image${isMusicCover ? " modal-image-music-cover" : ""}${isArtist ? " modal-image-artist" : ""}${isBookCover ? " modal-image-book-cover" : ""}`}
+        className={`modal-image${isMusicCover ? " modal-image-music-cover" : ""}${isArtist ? " modal-image-artist" : ""}${isBookCover ? " modal-image-book-cover" : ""}${displayItem.type === "game" ? " modal-image-game-cover" : ""}`}
         onError={(event) => {
           event.currentTarget.onerror = null;
           event.currentTarget.src = getFallbackItemImage(displayItem);
@@ -255,12 +254,13 @@ function FullCardPanel({
 
       <PhotoCredit credit={displayItem.imageCredit} />
       <h3 className="modal-title">{displayItem.name || displayItem.title}</h3>
-      {displayItem.type === "artist" && displayItem.artistNameAmbiguous &&
+      {displayItem.type === "artist" &&
+        displayItem.artistNameAmbiguous &&
         (!displayItem.artistIdentityVerified || !displayItem.bio) && (
-        <p className="modal-identity-note">
-          Some artist details aren’t available from verified sources.
-        </p>
-      )}
+          <p className="modal-identity-note">
+            Some artist details aren’t available from verified sources.
+          </p>
+        )}
       {displayItem.type === "song" && displayItem.previewUrl && (
         <SongPreviewPlayer
           src={displayItem.previewUrl}
@@ -292,45 +292,66 @@ function FullCardPanel({
               ? "Tracks and albums are unavailable because multiple artists share this name. Search for the artist and choose a specific suggestion."
               : displayItem.artistCatalogStatus === "unverified"
                 ? "Tracks and albums are unavailable until this artist is identified. Search for the artist and choose a specific suggestion."
-              : displayItem.artistCatalogStatus === "not-found"
-                ? "No matching artist was found in the music catalog."
-                : displayItem.artistCatalogStatus === "empty"
-                  ? "No tracks or albums are available for this artist."
-                  : "Some artist tracks or albums couldn’t be loaded."}
+                : displayItem.artistCatalogStatus === "not-found"
+                  ? "No matching artist was found in the music catalog."
+                  : displayItem.artistCatalogStatus === "empty"
+                    ? "No tracks or albums are available for this artist."
+                    : "Some artist tracks or albums couldn’t be loaded."}
           </p>
           {displayItem.artistCatalogStatus === "error" && (
             <>
               <ErrorMaintenanceNote />
-              <button type="button" onClick={() => setDetailsRetry((count) => count + 1)}>Try again</button>
+              <button
+                type="button"
+                onClick={() => setDetailsRetry((count) => count + 1)}
+              >
+                Try again
+              </button>
             </>
           )}
         </div>
       )}
       {displayItem.bookDetailErrors.length > 0 && (
         <div className="modal-author-error" role="alert">
-          <p>Some details couldn&apos;t be loaded: {displayItem.bookDetailErrors.join("; ")}</p>
-          <button type="button" onClick={() => setDetailsRetry((count) => count + 1)}>Try again</button>
+          <p>
+            Some details couldn&apos;t be loaded:{" "}
+            {displayItem.bookDetailErrors.join("; ")}
+          </p>
+          <button
+            type="button"
+            onClick={() => setDetailsRetry((count) => count + 1)}
+          >
+            Try again
+          </button>
         </div>
       )}
-      {displayItem.type === "book-author" && !isLoading && displayItem.bookDetailErrors.length === 0 &&
-        displayItem.bookAuthorMatches.length === 0 && displayItem.bookAuthorWorks.length === 0 && (
+      {displayItem.type === "book-author" &&
+        !isLoading &&
+        displayItem.bookDetailErrors.length === 0 &&
+        displayItem.bookAuthorMatches.length === 0 &&
+        displayItem.bookAuthorWorks.length === 0 && (
           <p className="modal-identity-note">No works found for this author.</p>
         )}
-      {displayItem.type === "book" && ["series", "genres"].includes(displayItem.shelf) && !isLoading &&
+      {displayItem.type === "book" &&
+        ["series", "genres"].includes(displayItem.shelf) &&
+        !isLoading &&
         displayItem.bookDetailErrors.length === 0 &&
-        (displayItem.shelf === "series" ? displayItem.bookSeriesPreview : displayItem.bookGenrePreview).length === 0 && (
+        (displayItem.shelf === "series"
+          ? displayItem.bookSeriesPreview
+          : displayItem.bookGenrePreview
+        ).length === 0 && (
           <p className="modal-identity-note">No matching titles found.</p>
         )}
-        {displayItem.bookEdition?.url && (
-          <a
-            className="modal-source-link"
-            href={displayItem.bookEdition.url}
-            target="_blank"
-            rel="noreferrer"
-          >
-            View this catalog edition
-          </a>
-        )}
+      {displayItem.bookEdition?.url && (
+        <a
+          className="modal-source-link"
+          href={displayItem.bookEdition.url}
+          target="_blank"
+          rel="noreferrer"
+        >
+          View this catalog edition
+        </a>
+      )}
       {displayItem.bioSourceUrl && (
         <a
           className="modal-source-link"
@@ -353,12 +374,19 @@ function FullCardPanel({
       )}
 
       <FeaturedContent displayItem={displayItem} onOpenItem={onOpenItem} />
-      {displayItem.type === "book" && displayItem.bookSeries.books.length > 0 && (
-        <p className="modal-identity-note">Related entries may be incomplete.</p>
-      )}
-      {displayItem.type === "book" && displayItem.bookSeriesPreview.length > 0 && (
-        <p className="modal-identity-note">Title matches may include related works and do not represent a complete series.</p>
-      )}
+      {displayItem.type === "book" &&
+        displayItem.bookSeries.books.length > 0 && (
+          <p className="modal-identity-note">
+            Related entries may be incomplete.
+          </p>
+        )}
+      {displayItem.type === "book" &&
+        displayItem.bookSeriesPreview.length > 0 && (
+          <p className="modal-identity-note">
+            Title matches may include related works and do not represent a
+            complete series.
+          </p>
+        )}
       {(displayItem.type === "album" || displayItem.type === "music") && (
         <AlbumTracklist
           tracks={displayItem.tracklist}
@@ -463,12 +491,8 @@ function FullCardStack({
 
   return (
     <div className="modal-overlay" onClick={onClose}>
-      <div
-        className="modal-stack-shell"
-      >
-        <div
-          className={`modal-stack-cards${stackLayoutClass}`}
-        >
+      <div className="modal-stack-shell">
+        <div className={`modal-stack-cards${stackLayoutClass}`}>
           {cards.map((card, index) => {
             const depth = Math.min(cards.length - index - 1, 3);
             const isActive = index === cards.length - 1;
@@ -493,17 +517,12 @@ function FullCardStack({
         </div>
 
         {cards.length > 1 && (
-          <nav
-            className="modal-stack-controls"
-            aria-label="Card navigation"
-          >
+          <nav className="modal-stack-controls" aria-label="Card navigation">
             <button
               type="button"
               onClick={(event) => {
                 event.stopPropagation();
-                setCards((currentCards) =>
-                  currentCards.slice(0, -1),
-                );
+                setCards((currentCards) => currentCards.slice(0, -1));
               }}
             >
               ← Previous card
