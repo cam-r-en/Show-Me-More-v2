@@ -775,6 +775,12 @@
   font: bold 0.65rem/1 "Silkscreen", sans-serif;
   vertical-align: middle;
 }
+.explicit-badge--small {
+  width: 0.9rem;
+  height: 0.9rem;
+  margin-left: 4px;
+  font-size: 0.5rem;
+}
 
 @media (min-width: 768px) and (max-width: 1024px) {
   .modal-stack-shell {

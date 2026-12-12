@@ -244,7 +244,7 @@ export function FeaturedContent({ displayItem, onOpenItem }) {
                     type="button"
                     className="modal-cover-button"
                     onClick={() => onOpenItem(childItem)}
-                    aria-label={`Open ${childItem.name} details`}
+                    aria-label={`Open ${childItem.name} details${itemType === "song" && childItem.isExplicit ? ", explicit lyrics" : ""}`}
                   >
                     {(imageUrl || entry.spotifyUrl || itemType === "song") && (
                       <img
@@ -269,7 +269,14 @@ export function FeaturedContent({ displayItem, onOpenItem }) {
                         }}
                       />
                     )}
-                    <span className={titleClassName}>{childItem.name}</span>
+                    <span className={titleClassName}>
+                      {childItem.name}
+                      {itemType === "song" && childItem.isExplicit && (
+                        <span className="explicit-badge explicit-badge--small">
+                          E
+                        </span>
+                      )}
+                    </span>{" "}
                   </button>
                 </li>
               );

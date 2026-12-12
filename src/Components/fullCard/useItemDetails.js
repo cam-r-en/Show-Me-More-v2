@@ -939,6 +939,7 @@ export function useItemDetails(item, retryVersion = 0) {
               country: track.country,
               durationMs: track.trackTimeMillis,
               length: formatTrackDuration(track.trackTimeMillis),
+              isExplicit: track.trackExplicitness === "explicit" ? true : null,
               externalUrl: track.trackViewUrl,
             }));
           const uniqueAlbums = new Map();
