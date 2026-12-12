@@ -253,7 +253,14 @@ function FullCardPanel({
       />
 
       <PhotoCredit credit={displayItem.imageCredit} />
-      <h3 className="modal-title">{displayItem.name || displayItem.title}</h3>
+      <h3 className="modal-title">
+        {displayItem.name || displayItem.title}
+        {displayItem.type === "song" && displayItem.isExplicit && (
+          <span className="explicit-badge" aria-label="Explicit lyrics">
+            E
+          </span>
+        )}
+      </h3>
       {displayItem.type === "artist" &&
         displayItem.artistNameAmbiguous &&
         (!displayItem.artistIdentityVerified || !displayItem.bio) && (

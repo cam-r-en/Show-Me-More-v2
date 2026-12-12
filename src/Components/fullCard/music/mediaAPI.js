@@ -639,6 +639,7 @@ export async function fetchSpotifyAlbumTracks(albumId, token) {
     externalUrl: track.external_urls?.spotify || "",
     durationMs: Number(track.duration_ms) || null,
     artists: (track.artists || []).map((artist) => artist.name),
+    explicit: track.explicit,
   }));
 }
 

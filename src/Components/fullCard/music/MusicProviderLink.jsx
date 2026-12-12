@@ -4,6 +4,7 @@ import {
   siSoundcloud,
   siSpotify,
   siYoutubemusic,
+  siGenius,
 } from "simple-icons";
 import { createPortal } from "react-dom";
 import { useEffect, useRef, useState } from "react";
@@ -114,10 +115,7 @@ export default function MusicProviderLink({
       </button>
       {isOpen &&
         createPortal(
-          <div
-            className="music-provider-overlay"
-            onClick={closeChooser}
-          >
+          <div className="music-provider-overlay" onClick={closeChooser}>
             <section
               className="music-provider-dialog"
               role="dialog"
@@ -160,6 +158,24 @@ export default function MusicProviderLink({
                     <span>{provider.name}</span>
                   </a>
                 ))}
+              </div>
+              <div className="genius-section">
+                <p className="genius-heading">Lyrics & annotations</p>
+                <a
+                  className="music-provider-option"
+                  style={{ "--provider-accent": `#${siGenius.hex}` }}
+                  href={`https://genius.com/search?q=${encodeURIComponent(query)}`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  onClick={closeChooser}
+                >
+                  <span className="music-provider-mark" aria-hidden="true">
+                    <svg viewBox="0 0 24 24" focusable="false">
+                      <path d={siGenius.path} />
+                    </svg>
+                  </span>
+                  <span>Search Genius</span>
+                </a>
               </div>
             </section>
           </div>,

@@ -182,10 +182,7 @@ export function FeaturedContent({ displayItem, onOpenItem }) {
   }
 
   // Console cards show a short list of games exclusive to that console family.
-  if (
-    displayItem.type === "console" &&
-    displayItem.exclusiveGames.length > 0
-  ) {
+  if (displayItem.type === "console" && displayItem.exclusiveGames.length > 0) {
     sections.push({
       title: "Popular Exclusives",
       itemType: "game",
@@ -208,7 +205,7 @@ export function FeaturedContent({ displayItem, onOpenItem }) {
                     ? FALLBACK_GAME_IMAGE
                     : ["book", "book-author"].includes(itemType)
                       ? getFallbackItemImage({ type: itemType })
-                    : ""),
+                      : ""),
               );
               const childItem = {
                 ...entry,
@@ -235,7 +232,14 @@ export function FeaturedContent({ displayItem, onOpenItem }) {
                   : "featured-game-title";
 
               return (
-                <li key={entry.id || entry.spotifyUrl || entry.externalUrl || `${entry.name}-${index}`}>
+                <li
+                  key={
+                    entry.id ||
+                    entry.spotifyUrl ||
+                    entry.externalUrl ||
+                    `${entry.name}-${index}`
+                  }
+                >
                   <button
                     type="button"
                     className="modal-cover-button"
@@ -246,13 +250,21 @@ export function FeaturedContent({ displayItem, onOpenItem }) {
                       <img
                         src={imageUrl || defaultSongCover}
                         alt=""
-                        className={itemType === "book" ? "modal-featured-book-cover" : !imageUrl ? "modal-cover-placeholder" : ""}
+                        className={
+                          itemType === "book"
+                            ? "modal-featured-book-cover"
+                            : !imageUrl
+                              ? "modal-cover-placeholder"
+                              : ""
+                        }
                         loading="lazy"
                         decoding="async"
                         onError={(event) => {
                           if (["book", "book-author"].includes(itemType)) {
                             event.currentTarget.onerror = null;
-                            event.currentTarget.src = getFallbackItemImage({ type: itemType });
+                            event.currentTarget.src = getFallbackItemImage({
+                              type: itemType,
+                            });
                           }
                         }}
                       />
@@ -315,20 +327,22 @@ export function AlbumTracklist({
                     primaryGenreName: track.primaryGenreName,
                     genres:
                       track.genres ||
-                      (track.primaryGenreName
-                        ? [track.primaryGenreName]
-                        : []),
+                      (track.primaryGenreName ? [track.primaryGenreName] : []),
                     tags:
                       track.tags ||
-                      (track.primaryGenreName
-                        ? [track.primaryGenreName]
-                        : []),
+                      (track.primaryGenreName ? [track.primaryGenreName] : []),
                     collectionViewUrl: track.collectionViewUrl,
                     country: track.country,
-                  })
+                    isExplicit: track.isExplicit,
+                  });
                 }}
               >
                 {track.name}
+                {track.isExplicit && (
+                  <span className="explicit-badge" aria-label="Explicit lyrics">
+                    E
+                  </span>
+                )}
               </button>
               {track.featuredArtists?.length > 0 && (
                 <span className="modal-track-features">
@@ -357,8 +371,8 @@ export function ModalActions({ externalUrl, onNavigate, displayItem }) {
 
   return (
     <div className="modal-actions">
-      {externalUrl && (
-        isMusicItem ? (
+      {externalUrl &&
+        (isMusicItem ? (
           <MusicProviderLink
             className="modal-external-btn"
             name={itemName}
@@ -376,8 +390,7 @@ export function ModalActions({ externalUrl, onNavigate, displayItem }) {
           >
             See More ↗
           </a>
-        )
-      )}
+        ))}
       {displayItem?.type === "book" && !displayItem.shelf && itemName && (
         <BookProviderLink item={displayItem} />
       )}

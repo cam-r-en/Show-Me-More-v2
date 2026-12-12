@@ -8,7 +8,10 @@ const patchNoteSections = [
   },
   {
     title: "Music Discovery",
-    updates: [],
+    updates: [
+      "All music cards include an external link to Genius for lyrics and other annotations.",
+      "'E' symbol included for any explicit songs."
+    ],
   },
   {
     title: "Game Discovery",

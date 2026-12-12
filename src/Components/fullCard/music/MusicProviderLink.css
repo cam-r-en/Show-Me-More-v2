@@ -92,8 +92,7 @@
   align-items: center;
   gap: 12px;
   padding: 12px 14px;
-  border: 1px solid
-    color-mix(in srgb, var(--provider-accent) 48%, transparent);
+  border: 1px solid color-mix(in srgb, var(--provider-accent) 48%, transparent);
   border-radius: 10px;
   background: linear-gradient(
     105deg,
@@ -140,6 +139,18 @@
 .music-provider-option:focus-visible {
   outline: 3px solid #a7e4af;
   outline-offset: 3px;
+}
+
+.genius-section {
+  margin-top: 20px;
+  padding-top: 16px;
+  border-top: 1px solid rgba(255, 255, 255, 0.18);
+}
+
+.genius-heading {
+  margin: 0 0 10px;
+  color: #b7c1b8;
+  text-align: left;
 }
 
 @media (prefers-reduced-motion: reduce) {

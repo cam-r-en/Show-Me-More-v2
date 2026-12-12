@@ -4,15 +4,25 @@ import {
   fetchPopularConsoleExclusives,
   igdbFetch,
 } from "../itemResults/games/gameResults.js";
-import { findBookAuthors, bookAuthorsWithImages, fetchBookResults, fetchBookSeriesPreview } from "../itemResults/books/bookResults.js";
-import { findMangaAuthors, fetchMangaAuthorDetails, fetchMangaDetails, fetchMangaSeriesPreview } from "../itemResults/books/mangaResults.js";
-import { authorsWithImages } from "../itemResults/books/authorImages.js";
-import { fetchBookAuthorDetails, fetchBookDetails } from "./books/bookDetails.js";
-import { fetchAuthorBiography } from "./books/authorBiography.js";
 import {
-  formatArtistDisplayName,
-  getSpotifyAccessToken,
-} from "../homeAPI.js";
+  findBookAuthors,
+  bookAuthorsWithImages,
+  fetchBookResults,
+  fetchBookSeriesPreview,
+} from "../itemResults/books/bookResults.js";
+import {
+  findMangaAuthors,
+  fetchMangaAuthorDetails,
+  fetchMangaDetails,
+  fetchMangaSeriesPreview,
+} from "../itemResults/books/mangaResults.js";
+import { authorsWithImages } from "../itemResults/books/authorImages.js";
+import {
+  fetchBookAuthorDetails,
+  fetchBookDetails,
+} from "./books/bookDetails.js";
+import { fetchAuthorBiography } from "./books/authorBiography.js";
+import { formatArtistDisplayName, getSpotifyAccessToken } from "../homeAPI.js";
 import {
   fetchSpotifyAlbumTracks,
   fetchMusicBrainzAlbumLabels,
@@ -123,7 +133,9 @@ function getAlbumEditionBaseTitle(title) {
 
 async function fetchWikipediaAlbumSummary(albumTitle, artistName) {
   const titleCandidates = [
-    ...new Set([getAlbumEditionBaseTitle(albumTitle), albumTitle].filter(Boolean)),
+    ...new Set(
+      [getAlbumEditionBaseTitle(albumTitle), albumTitle].filter(Boolean),
+    ),
   ];
 
   for (const title of titleCandidates) {
@@ -155,23 +167,24 @@ function getAlbumTrack(track, albumArtist) {
       ? artistCredit
       : `${artistCredit.slice(0, albumArtistIndex)}${artistCredit.slice(
           albumArtistIndex + albumArtist.length,
-        )}`.replace(/^\s*(?:,|&|\/|\band\b)\s*|\s*(?:,|&|\/|\band\b)\s*$/gi, "");
+        )}`.replace(
+          /^\s*(?:,|&|\/|\band\b)\s*|\s*(?:,|&|\/|\band\b)\s*$/gi,
+          "",
+        );
   const creditedArtists = Array.isArray(track.artists)
     ? track.artists
         .map((artist) =>
           typeof artist === "string" ? artist : artist?.name || "",
         )
-        .filter(
-          (artist) => artist && !matchesArtist(artist, albumArtist),
-        )
+        .filter((artist) => artist && !matchesArtist(artist, albumArtist))
     : matchesArtist(artistCredit, albumArtist)
       ? []
       : splitArtistCredits(artistCreditWithoutAlbumArtist);
 
   for (const artist of creditedArtists) {
     if (
-      !featuredArtists.some(
-        (featuredArtist) => matchesArtist(featuredArtist, artist),
+      !featuredArtists.some((featuredArtist) =>
+        matchesArtist(featuredArtist, artist),
       )
     ) {
       featuredArtists.push(artist);
@@ -199,6 +212,10 @@ function getAlbumTrack(track, albumArtist) {
       "",
     durationMs: Number(track.trackTimeMillis || track.durationMs) || null,
     featuredArtists,
+    isExplicit:
+      track.trackExplicitness === "explicit" || track.explicit === true
+        ? true
+        : null,
   };
 }
 
@@ -236,8 +253,10 @@ export function useItemDetails(item, retryVersion = 0) {
     let resolvedType = rawType;
     if (!resolvedType) {
       if (item.artist || item.album) resolvedType = "album";
-      else if (item.background_image || item.added !== undefined || item.slug) resolvedType = "game";
-      else if (item.summary || (!item.listeners && !item.playcount)) resolvedType = "genre";
+      else if (item.background_image || item.added !== undefined || item.slug)
+        resolvedType = "game";
+      else if (item.summary || (!item.listeners && !item.playcount))
+        resolvedType = "genre";
       else resolvedType = "artist";
     }
 
@@ -249,33 +268,65 @@ export function useItemDetails(item, retryVersion = 0) {
           const candidates = item.authorKey
             ? [item]
             : item.bookType === "manga"
-              ? await findMangaAuthors(itemName, { signal: bookController.signal, limit: 25 })
-              : await findBookAuthors(itemName, item.bookType, { signal: bookController.signal, limit: 30 });
+              ? await findMangaAuthors(itemName, {
+                  signal: bookController.signal,
+                  limit: 25,
+                })
+              : await findBookAuthors(itemName, item.bookType, {
+                  signal: bookController.signal,
+                  limit: 30,
+                });
           const matches = item.authorKey
             ? candidates
             : item.bookType === "manga"
-              ? await authorsWithImages(candidates, { signal: bookController.signal })
-              : await bookAuthorsWithImages(candidates, { signal: bookController.signal });
+              ? await authorsWithImages(candidates, {
+                  signal: bookController.signal,
+                })
+              : await bookAuthorsWithImages(candidates, {
+                  signal: bookController.signal,
+                });
           if (!matches.length) {
-            throw new Error(candidates.length
-              ? `No matching author for "${itemName}" has a loadable photo.`
-              : `No author match found for "${itemName}".`);
+            throw new Error(
+              candidates.length
+                ? `No matching author for "${itemName}" has a loadable photo.`
+                : `No author match found for "${itemName}".`,
+            );
           }
           if (matches.length > 1) {
-            updateExtraDetails({ bookAuthorMatches: matches, bookAuthorWorks: [], bookAuthorResolved: null });
+            updateExtraDetails({
+              bookAuthorMatches: matches,
+              bookAuthorWorks: [],
+              bookAuthorResolved: null,
+            });
             return;
           }
-          updateExtraDetails({ bookAuthorResolved: matches[0], bookAuthorMatches: [] });
-          const details = matches[0].provider === "anilist"
-            ? await fetchMangaAuthorDetails(matches[0], { signal: bookController.signal })
-            : await fetchBookAuthorDetails(matches[0], { signal: bookController.signal });
-          updateExtraDetails({ ...details, bookAuthorInfo: { ...details.bookAuthorInfo, bio: "" } });
-          const biography = await fetchAuthorBiography(matches[0], details, { signal: bookController.signal });
+          updateExtraDetails({
+            bookAuthorResolved: matches[0],
+            bookAuthorMatches: [],
+          });
+          const details =
+            matches[0].provider === "anilist"
+              ? await fetchMangaAuthorDetails(matches[0], {
+                  signal: bookController.signal,
+                })
+              : await fetchBookAuthorDetails(matches[0], {
+                  signal: bookController.signal,
+                });
+          updateExtraDetails({
+            ...details,
+            bookAuthorInfo: { ...details.bookAuthorInfo, bio: "" },
+          });
+          const biography = await fetchAuthorBiography(matches[0], details, {
+            signal: bookController.signal,
+          });
           updateExtraDetails({
             bookAuthorInfo: { ...details.bookAuthorInfo, bio: biography.bio },
             bioSourceUrl: biography.bioSourceUrl,
             bioSourceLabel: biography.bioSourceLabel,
-            bookDetailErrors: [...details.bookDetailErrors, ...(biography.biographyError ? [biography.biographyError] : [])],
+            bookDetailErrors: [
+              ...details.bookDetailErrors,
+              ...(biography.biographyError ? [biography.biographyError] : []),
+            ],
           });
         })().catch((error) => {
           if (!bookController.signal.aborted) {
@@ -287,19 +338,28 @@ export function useItemDetails(item, retryVersion = 0) {
       pendingRequests.push(
         (async () => {
           updateExtraDetails({ bookDetailErrors: [] });
-          const [group] = await fetchBookResults({ bookType: item.bookType, genres: [itemName] }, { signal: bookController.signal });
+          const [group] = await fetchBookResults(
+            { bookType: item.bookType, genres: [itemName] },
+            { signal: bookController.signal },
+          );
           updateExtraDetails({ bookGenrePreview: group.items.slice(0, 6) });
         })().catch((error) => {
-          if (!bookController.signal.aborted) updateExtraDetails({ bookDetailErrors: [error.message] });
+          if (!bookController.signal.aborted)
+            updateExtraDetails({ bookDetailErrors: [error.message] });
         }),
       );
     } else if (resolvedType === "book" && item.shelf === "series") {
       pendingRequests.push(
         (async () => {
           updateExtraDetails({ bookDetailErrors: [] });
-          const books = item.bookType === "manga"
-            ? await fetchMangaSeriesPreview(itemName, { signal: bookController.signal })
-            : await fetchBookSeriesPreview(item.bookType, itemName, { signal: bookController.signal });
+          const books =
+            item.bookType === "manga"
+              ? await fetchMangaSeriesPreview(itemName, {
+                  signal: bookController.signal,
+                })
+              : await fetchBookSeriesPreview(item.bookType, itemName, {
+                  signal: bookController.signal,
+                });
           updateExtraDetails({ bookSeriesPreview: books });
         })().catch((error) => {
           if (!bookController.signal.aborted) {
@@ -311,9 +371,10 @@ export function useItemDetails(item, retryVersion = 0) {
       pendingRequests.push(
         (async () => {
           updateExtraDetails({ bookDetailErrors: [] });
-          const details = item.provider === "anilist"
-            ? await fetchMangaDetails(item, { signal: bookController.signal })
-            : await fetchBookDetails(item, { signal: bookController.signal });
+          const details =
+            item.provider === "anilist"
+              ? await fetchMangaDetails(item, { signal: bookController.signal })
+              : await fetchBookDetails(item, { signal: bookController.signal });
           updateExtraDetails(details);
         })().catch((error) => {
           if (!bookController.signal.aborted) {
@@ -321,18 +382,28 @@ export function useItemDetails(item, retryVersion = 0) {
           }
         }),
       );
-    // Games: load IGDB metadata, series entries, and console exclusives.
+      // Games: load IGDB metadata, series entries, and console exclusives.
     } else if (resolvedType === "game") {
-      const gameSlug = item.id || item.slug || itemName.toLowerCase().replace(/[^a-z0-9]+/g, "-");
+      const gameSlug =
+        item.id ||
+        item.slug ||
+        itemName.toLowerCase().replace(/[^a-z0-9]+/g, "-");
       pendingRequests.push(
         igdbFetch(`/games/${encodeURIComponent(gameSlug)}`)
           .then((game) => {
             if (!isMounted || !game?.id) return;
             updateExtraDetails({
-              tags: (game.tags || []).map((t) => (typeof t === "string" ? t : t.name)),
+              tags: (game.tags || []).map((t) =>
+                typeof t === "string" ? t : t.name,
+              ),
               gameGenres: (game.genres || []).map((genre) => genre.name),
-              bio: game.description_raw ? game.description_raw.replace(/<a\b[^>]*>(.*?)<\/a>/gi, "").trim() : null,
-              developers: game.developers?.map((d) => d.name).join(", ") || null,
+              bio: game.description_raw
+                ? game.description_raw
+                    .replace(/<a\b[^>]*>(.*?)<\/a>/gi, "")
+                    .trim()
+                : null,
+              developers:
+                game.developers?.map((d) => d.name).join(", ") || null,
               esrbRating: game.esrb_rating?.name || null,
               userRating: game.rating ? `${game.rating}/5` : null,
             });
@@ -357,7 +428,7 @@ export function useItemDetails(item, retryVersion = 0) {
             console.error("Error fetching console exclusive games:", err),
           ),
       );
-    // Wikipedia provides descriptions for genre cards.
+      // Wikipedia provides descriptions for genre cards.
     } else if (["genre", "tag", "category"].includes(resolvedType)) {
       const genreDescription =
         musicGenreDescriptions[normalizeMusicName(itemName)];
@@ -379,10 +450,9 @@ export function useItemDetails(item, retryVersion = 0) {
           ).then((details) => updateExtraDetails(details)),
         );
       }
-    // Music: load song credits and metadata before the album and artist branches.
+      // Music: load song credits and metadata before the album and artist branches.
     } else if (resolvedType === "song") {
-      const artistName =
-        item.artist || item.artistName || item.subtitle || "";
+      const artistName = item.artist || item.artistName || item.subtitle || "";
       const noSongCredits = {
         writers: [],
         composers: [],
@@ -434,8 +504,7 @@ export function useItemDetails(item, retryVersion = 0) {
             if (!matchedTrack) return null;
             let releaseDate =
               lookupTrack?.releaseDate || searchTrack?.releaseDate || null;
-            const collectionId =
-              matchedTrack.collectionId || item.collectionId;
+            const collectionId = matchedTrack.collectionId || item.collectionId;
             if (!releaseDate && collectionId) {
               const collectionRecords = await withLoggedFallback(
                 lookupItunes(collectionId, "song", { limit: 1 }),
@@ -476,8 +545,7 @@ export function useItemDetails(item, retryVersion = 0) {
                 : [];
           const collectionName =
             item.collectionName || track?.collectionName || item.album;
-          const collectionType =
-            track?.collectionType || item.collectionType;
+          const collectionType = track?.collectionType || item.collectionType;
           const albumType = track?.albumType || item.albumType;
           const collectionViewUrl =
             item.collectionViewUrl || track?.collectionViewUrl || "";
@@ -523,174 +591,170 @@ export function useItemDetails(item, retryVersion = 0) {
             {},
           ),
         ]).then(async ([albums, wikiDetails]) => {
-        if (!isMounted) return;
-        const normalizedTitle = normalizeMusicName(itemName);
-        const normalizedArtist = normalizeMusicName(creatorName);
-        const album = albums.find((candidate) => {
-          const candidateTitle = normalizeMusicName(candidate.collectionName);
-          const titleMatches =
-            candidateTitle === normalizedTitle ||
-            candidateTitle.startsWith(normalizedTitle) ||
-            normalizedTitle.startsWith(candidateTitle);
-          return (
-            titleMatches &&
-            (!normalizedArtist ||
-              matchesArtist(candidate.artistName, creatorName))
+          if (!isMounted) return;
+          const normalizedTitle = normalizeMusicName(itemName);
+          const normalizedArtist = normalizeMusicName(creatorName);
+          const album = albums.find((candidate) => {
+            const candidateTitle = normalizeMusicName(candidate.collectionName);
+            const titleMatches =
+              candidateTitle === normalizedTitle ||
+              candidateTitle.startsWith(normalizedTitle) ||
+              normalizedTitle.startsWith(candidateTitle);
+            return (
+              titleMatches &&
+              (!normalizedArtist ||
+                matchesArtist(candidate.artistName, creatorName))
+            );
+          });
+          let spotifyToken = null;
+          let spotifyAlbum = item.spotifyAlbumId
+            ? {
+                albumId: item.spotifyAlbumId,
+                trackCount: Number(item.trackCount) || null,
+                releaseDate: item.releaseDate || null,
+                genres: item.genres || [],
+              }
+            : null;
+          let spotifyLookupAttempted = Boolean(spotifyAlbum?.albumId);
+          const hasAlbumIdentity = Boolean(
+            item.collectionId || album?.collectionId || spotifyAlbum?.albumId,
           );
-        });
-        let spotifyToken = null;
-        let spotifyAlbum = item.spotifyAlbumId
-          ? {
-            albumId: item.spotifyAlbumId,
-            trackCount: Number(item.trackCount) || null,
-            releaseDate: item.releaseDate || null,
-            genres: item.genres || [],
-            }
-          : null;
-        let spotifyLookupAttempted = Boolean(spotifyAlbum?.albumId);
-        const hasAlbumIdentity = Boolean(
-          item.collectionId || album?.collectionId || spotifyAlbum?.albumId,
-        );
-        const hasTrackCount = Boolean(
-          Number(album?.trackCount) ||
+          const hasTrackCount = Boolean(
+            Number(album?.trackCount) ||
             Number(item.trackCount) ||
             Number(spotifyAlbum?.trackCount),
-        );
-        const hasGenre = Boolean(
-          album?.primaryGenreName ||
+          );
+          const hasGenre = Boolean(
+            album?.primaryGenreName ||
             item.primaryGenreName ||
             item.genres?.length ||
             item.tags?.length ||
             spotifyAlbum?.genres?.length,
-        );
-        if (
-          !hasAlbumIdentity ||
-          !hasTrackCount ||
-          !hasGenre
-        ) {
-          spotifyToken = await withLoggedFallback(
-            getSpotifyAccessToken(),
-            "Error fetching Spotify access token:",
-            null,
           );
-          if (spotifyToken && !spotifyLookupAttempted) {
-            spotifyLookupAttempted = true;
-            spotifyAlbum = await withLoggedFallback(
-              searchSpotifyItem("album", itemName, creatorName, spotifyToken),
-              "Error fetching Spotify album metadata:",
-              {},
-            );
-          }
-        }
-        const itunesCollectionId = item.collectionId || album?.collectionId;
-        const itunesTracks = itunesCollectionId
-          ? await withLoggedFallback(
-              lookupItunes(itunesCollectionId, "song", { limit: 200 }),
-              "Error fetching album tracklist from iTunes:",
-              [],
-            )
-          : [];
-        const itunesTrackRecords = itunesTracks.filter(
-          (track) => track.wrapperType === "track",
-        );
-        let tracklist = itunesTrackRecords
-          .filter((track) => isOfficialAlbumTrack(track, creatorName))
-          .map((track) => getAlbumTrack(track, creatorName));
-        const expectedTrackCount =
-          Number(album?.trackCount) ||
-          Number(item.trackCount) ||
-          Number(spotifyAlbum?.trackCount) ||
-          0;
-        if (
-          !itunesTrackRecords.length ||
-          (expectedTrackCount > 0 &&
-            itunesTrackRecords.length < expectedTrackCount)
-        ) {
-          if (!spotifyToken) {
+          if (!hasAlbumIdentity || !hasTrackCount || !hasGenre) {
             spotifyToken = await withLoggedFallback(
               getSpotifyAccessToken(),
               "Error fetching Spotify access token:",
               null,
             );
-          }
-          if (spotifyToken && !spotifyLookupAttempted) {
-            spotifyLookupAttempted = true;
-            spotifyAlbum = await withLoggedFallback(
-              searchSpotifyItem("album", itemName, creatorName, spotifyToken),
-              "Error fetching Spotify album metadata:",
-              {},
-            );
-          }
-          if (spotifyToken && spotifyAlbum?.albumId) {
-            const spotifyTracks = await withLoggedFallback(
-              fetchSpotifyAlbumTracks(spotifyAlbum.albumId, spotifyToken),
-              "Error fetching album tracklist from Spotify:",
-              [],
-            );
-            if (spotifyTracks.length > itunesTrackRecords.length) {
-              tracklist = spotifyTracks
-                .filter((track) => isOfficialAlbumTrack(track, creatorName))
-                .map((track) => getAlbumTrack(track, creatorName));
+            if (spotifyToken && !spotifyLookupAttempted) {
+              spotifyLookupAttempted = true;
+              spotifyAlbum = await withLoggedFallback(
+                searchSpotifyItem("album", itemName, creatorName, spotifyToken),
+                "Error fetching Spotify album metadata:",
+                {},
+              );
             }
           }
-        }
-        let artistRecord = null;
-        if (
-          creatorName &&
-          !album?.primaryGenreName &&
-          !spotifyAlbum?.genres?.length &&
-          !item.primaryGenreName &&
-          !item.genres?.length &&
-          !item.tags?.length
-        ) {
-          const artists = await withLoggedFallback(
-            searchItunes("musicArtist", creatorName),
-            "Error fetching iTunes artist genre:",
-            [],
+          const itunesCollectionId = item.collectionId || album?.collectionId;
+          const itunesTracks = itunesCollectionId
+            ? await withLoggedFallback(
+                lookupItunes(itunesCollectionId, "song", { limit: 200 }),
+                "Error fetching album tracklist from iTunes:",
+                [],
+              )
+            : [];
+          const itunesTrackRecords = itunesTracks.filter(
+            (track) => track.wrapperType === "track",
           );
-          artistRecord = artists.find((candidate) =>
-            matchesArtist(candidate.artistName, creatorName),
-          );
-        }
-        const itemGenres =
-          item.genres?.length > 0
-            ? item.genres
-            : item.tags?.length > 0
-              ? item.tags
-              : item.primaryGenreName
-                ? [item.primaryGenreName]
-                : [];
-        const trackCount =
-          Number(album?.trackCount) ||
-          spotifyAlbum?.trackCount ||
-          Number(item.trackCount) ||
-          null;
-        const genres = album?.primaryGenreName
-          ? [album.primaryGenreName]
-          : spotifyAlbum?.genres?.length > 0
-            ? spotifyAlbum.genres
-            : artistRecord?.primaryGenreName
-              ? [artistRecord.primaryGenreName]
-              : itemGenres;
+          let tracklist = itunesTrackRecords
+            .filter((track) => isOfficialAlbumTrack(track, creatorName))
+            .map((track) => getAlbumTrack(track, creatorName));
+          const expectedTrackCount =
+            Number(album?.trackCount) ||
+            Number(item.trackCount) ||
+            Number(spotifyAlbum?.trackCount) ||
+            0;
+          if (
+            !itunesTrackRecords.length ||
+            (expectedTrackCount > 0 &&
+              itunesTrackRecords.length < expectedTrackCount)
+          ) {
+            if (!spotifyToken) {
+              spotifyToken = await withLoggedFallback(
+                getSpotifyAccessToken(),
+                "Error fetching Spotify access token:",
+                null,
+              );
+            }
+            if (spotifyToken && !spotifyLookupAttempted) {
+              spotifyLookupAttempted = true;
+              spotifyAlbum = await withLoggedFallback(
+                searchSpotifyItem("album", itemName, creatorName, spotifyToken),
+                "Error fetching Spotify album metadata:",
+                {},
+              );
+            }
+            if (spotifyToken && spotifyAlbum?.albumId) {
+              const spotifyTracks = await withLoggedFallback(
+                fetchSpotifyAlbumTracks(spotifyAlbum.albumId, spotifyToken),
+                "Error fetching album tracklist from Spotify:",
+                [],
+              );
+              if (spotifyTracks.length > itunesTrackRecords.length) {
+                tracklist = spotifyTracks
+                  .filter((track) => isOfficialAlbumTrack(track, creatorName))
+                  .map((track) => getAlbumTrack(track, creatorName));
+              }
+            }
+          }
+          let artistRecord = null;
+          if (
+            creatorName &&
+            !album?.primaryGenreName &&
+            !spotifyAlbum?.genres?.length &&
+            !item.primaryGenreName &&
+            !item.genres?.length &&
+            !item.tags?.length
+          ) {
+            const artists = await withLoggedFallback(
+              searchItunes("musicArtist", creatorName),
+              "Error fetching iTunes artist genre:",
+              [],
+            );
+            artistRecord = artists.find((candidate) =>
+              matchesArtist(candidate.artistName, creatorName),
+            );
+          }
+          const itemGenres =
+            item.genres?.length > 0
+              ? item.genres
+              : item.tags?.length > 0
+                ? item.tags
+                : item.primaryGenreName
+                  ? [item.primaryGenreName]
+                  : [];
+          const trackCount =
+            Number(album?.trackCount) ||
+            spotifyAlbum?.trackCount ||
+            Number(item.trackCount) ||
+            null;
+          const genres = album?.primaryGenreName
+            ? [album.primaryGenreName]
+            : spotifyAlbum?.genres?.length > 0
+              ? spotifyAlbum.genres
+              : artistRecord?.primaryGenreName
+                ? [artistRecord.primaryGenreName]
+                : itemGenres;
 
-        updateExtraDetails({
-          tags: genres,
-          collectionViewUrl:
-            item.collectionViewUrl ||
-            album?.collectionViewUrl ||
-            itunesTrackRecords[0]?.collectionViewUrl ||
-            "",
-          releaseDate:
-            album?.releaseDate?.slice(0, 10) ||
-            spotifyAlbum?.releaseDate ||
-            item.releaseDate ||
-            null,
-          itemCount: trackCount
-            ? `${trackCount} tracks`
-            : item.itemCount || null,
-          tracklist,
-          ...wikiDetails,
-        });
+          updateExtraDetails({
+            tags: genres,
+            collectionViewUrl:
+              item.collectionViewUrl ||
+              album?.collectionViewUrl ||
+              itunesTrackRecords[0]?.collectionViewUrl ||
+              "",
+            releaseDate:
+              album?.releaseDate?.slice(0, 10) ||
+              spotifyAlbum?.releaseDate ||
+              item.releaseDate ||
+              null,
+            itemCount: trackCount
+              ? `${trackCount} tracks`
+              : item.itemCount || null,
+            tracklist,
+            ...wikiDetails,
+          });
         }),
       );
       pendingRequests.push(
@@ -704,17 +768,18 @@ export function useItemDetails(item, retryVersion = 0) {
           [],
         ).then((labels) => updateExtraDetails({ labels })),
       );
-    // iTunes supplies artist genres and popular tracks/albums; Wikipedia supplies the bio.
+      // iTunes supplies artist genres and popular tracks/albums; Wikipedia supplies the bio.
     } else if (resolvedType === "artist") {
       const artistLookupName = item.itunesArtistName || itemName;
       if (item.artistNameAmbiguous && item.artistId) {
         pendingRequests.push(
           (async () => {
             try {
-              const details = item.verifiedArtistDetails || await fetchVerifiedArtistDetails(
-                item.artistId,
-                { signal: artistController.signal },
-              );
+              const details =
+                item.verifiedArtistDetails ||
+                (await fetchVerifiedArtistDetails(item.artistId, {
+                  signal: artistController.signal,
+                }));
               if (!details) return;
               updateExtraDetails({
                 ...details,
@@ -723,7 +788,10 @@ export function useItemDetails(item, retryVersion = 0) {
               });
             } catch (error) {
               if (error?.name !== "AbortError") {
-                console.warn(`Could not verify the linked profile for "${artistLookupName}":`, error);
+                console.warn(
+                  `Could not verify the linked profile for "${artistLookupName}":`,
+                  error,
+                );
               }
             }
           })(),
@@ -744,174 +812,196 @@ export function useItemDetails(item, retryVersion = 0) {
       }
       pendingRequests.push(
         (async () => {
-        if (item.artistNameAmbiguous && !item.artistId) {
-          updateExtraDetails({ artistCatalogStatus: "unverified" });
-          return;
-        }
-        let artists;
-        try {
-          artists = item.artistId
-            ? Promise.resolve([
-                {
-                  artistId: item.artistId,
-                  artistName: artistLookupName,
-                  primaryGenreName: item.primaryGenreName,
-                },
-              ])
-            : searchItunes("musicArtist", artistLookupName);
-          artists = await artists;
-        } catch (error) {
-          console.error("Error fetching artist metadata:", error);
-          updateExtraDetails({ artistCatalogStatus: "error" });
-          return;
-        }
-        if (!isMounted) return;
-        const matchingArtists = artists.filter((candidate) =>
-          matchesArtist(candidate.artistName, artistLookupName),
-        );
-        if (matchingArtists.length > 1) {
-          console.warn(
-            `Multiple iTunes artists match "${artistLookupName}"; select a specific artist to see their releases.`,
+          if (item.artistNameAmbiguous && !item.artistId) {
+            updateExtraDetails({ artistCatalogStatus: "unverified" });
+            return;
+          }
+          let artists;
+          try {
+            artists = item.artistId
+              ? Promise.resolve([
+                  {
+                    artistId: item.artistId,
+                    artistName: artistLookupName,
+                    primaryGenreName: item.primaryGenreName,
+                  },
+                ])
+              : searchItunes("musicArtist", artistLookupName);
+            artists = await artists;
+          } catch (error) {
+            console.error("Error fetching artist metadata:", error);
+            updateExtraDetails({ artistCatalogStatus: "error" });
+            return;
+          }
+          if (!isMounted) return;
+          const matchingArtists = artists.filter((candidate) =>
+            matchesArtist(candidate.artistName, artistLookupName),
           );
-        }
-        const artist = matchingArtists.length === 1 ? matchingArtists[0] : null;
-        if (!artist?.artistId) {
-          updateExtraDetails({
-            artistCatalogStatus: matchingArtists.length > 1 ? "ambiguous" : "not-found",
-          });
-          return;
-        }
-        updateExtraDetails({ artistCatalogStatus: "" });
-        const catalogFailures = new Set();
-        const loadArtistCatalog = (request, kind) => request.catch((error) => {
-          console.error(`Error fetching artist ${kind}:`, error);
-          catalogFailures.add(kind);
-          return [];
-        });
-        const [artistSongs, artistAlbums] = await Promise.all([
-          loadArtistCatalog(lookupItunes(artist.artistId, "song", { limit: 200 }), "tracks"),
-          loadArtistCatalog(lookupItunes(artist.artistId, "album", { limit: 200 }), "albums"),
-        ]);
-        const listedSongs = artistSongs.filter(
-          (track) => track.wrapperType === "track",
-        );
-        const listedAlbums = artistAlbums.filter(
-          (album) => album.wrapperType === "collection",
-        );
-        const [searchedSongs, searchedAlbums] =
-          listedSongs.length && listedAlbums.length
-            ? [[], []]
-            : await Promise.all([
-                listedSongs.length
-                  ? Promise.resolve([])
-                  : loadArtistCatalog(searchItunes("song", artistLookupName, "artistTerm"), "tracks"),
-                listedAlbums.length
-                  ? Promise.resolve([])
-                  : loadArtistCatalog(searchItunes("album", artistLookupName, "artistTerm"), "albums"),
-              ]);
-        const songs = listedSongs.length
-          ? listedSongs
-          : searchedSongs.filter((track) =>
-              matchesArtistCredit(track.artistName, artistLookupName) &&
-              artist?.artistId &&
-              String(track.artistId) === String(artist.artistId),
+          if (matchingArtists.length > 1) {
+            console.warn(
+              `Multiple iTunes artists match "${artistLookupName}"; select a specific artist to see their releases.`,
             );
-        const albums = listedAlbums.length
-          ? listedAlbums
-          : searchedAlbums.filter((album) =>
-              matchesArtistCredit(album.artistName, artistLookupName) &&
-              artist?.artistId &&
-              String(album.artistId) === String(artist.artistId),
-            );
-        const seenTracks = new Set();
-        const topTracks = songs
-          .filter((track) =>
-            matchesArtistCredit(track.artistName, artistLookupName),
-          )
-          .filter((track) => !isNonStandardAlbumTitle(track.collectionName))
-          .filter((track) => {
-            const key = normalizeMusicName(track.trackName);
-            if (seenTracks.has(key)) return false;
-            seenTracks.add(key);
-            return true;
-          })
-          .slice(0, 5)
-          .map((track) => ({
-            id: track.trackId,
-            type: "song",
-            name: track.trackName,
-            trackId: track.trackId,
-            collectionId: track.collectionId,
-            collectionName: track.collectionName,
-            collectionArtistName: track.collectionArtistName,
-            collectionType: track.collectionType,
-            albumType: track.albumType,
-            trackCount: track.trackCount,
-            artistName: track.artistName,
-            imageUrl: track.artworkUrl100 || "",
-            releaseDate: track.releaseDate,
-            primaryGenreName: track.primaryGenreName,
-            country: track.country,
-            durationMs: track.trackTimeMillis,
-            length: formatTrackDuration(track.trackTimeMillis),
-            externalUrl: track.trackViewUrl,
-          }));
-        const uniqueAlbums = new Map();
-        albums
-          .filter(
-            (album) =>
-              matchesArtistCredit(album.artistName, artistLookupName) &&
-              Number(album.trackCount) > 1 &&
-              !isNonStandardAlbumTitle(album.collectionName),
-          )
-          .forEach((album) => {
-            const baseTitle = getAlbumEditionBaseTitle(album.collectionName);
-            const key = normalizeMusicName(baseTitle);
-            const previous = uniqueAlbums.get(key);
-            const isStandardEdition =
-              normalizeMusicName(album.collectionName) ===
-              normalizeMusicName(baseTitle);
-            const previousIsStandardEdition =
-              previous &&
-              normalizeMusicName(previous.collectionName) ===
-                normalizeMusicName(
-                  getAlbumEditionBaseTitle(previous.collectionName),
-                );
-            if (!previous || (isStandardEdition && !previousIsStandardEdition)) {
-              uniqueAlbums.set(key, album);
-            }
-          });
-        const topAlbums = [...uniqueAlbums.values()]
-          .slice(0, 5)
-          .map((album) => ({
-            id: album.collectionId,
-            type: "album",
-            name: album.collectionName,
-            collectionId: album.collectionId,
-            collectionName: album.collectionName,
-            collectionArtistName: album.artistName,
-            collectionType: album.collectionType,
-            trackCount: Number(album.trackCount) || null,
-            releaseDate: album.releaseDate || null,
-            artist: album.artistName,
-            artistName: album.artistName,
-            primaryGenreName: album.primaryGenreName || null,
-            genres: album.primaryGenreName ? [album.primaryGenreName] : [],
-            imageUrl: album.artworkUrl100 || "",
-            collectionViewUrl: album.collectionViewUrl || "",
-            externalUrl: album.collectionViewUrl,
-          }));
+          }
+          const artist =
+            matchingArtists.length === 1 ? matchingArtists[0] : null;
+          if (!artist?.artistId) {
+            updateExtraDetails({
+              artistCatalogStatus:
+                matchingArtists.length > 1 ? "ambiguous" : "not-found",
+            });
+            return;
+          }
+          updateExtraDetails({ artistCatalogStatus: "" });
+          const catalogFailures = new Set();
+          const loadArtistCatalog = (request, kind) =>
+            request.catch((error) => {
+              console.error(`Error fetching artist ${kind}:`, error);
+              catalogFailures.add(kind);
+              return [];
+            });
+          const [artistSongs, artistAlbums] = await Promise.all([
+            loadArtistCatalog(
+              lookupItunes(artist.artistId, "song", { limit: 200 }),
+              "tracks",
+            ),
+            loadArtistCatalog(
+              lookupItunes(artist.artistId, "album", { limit: 200 }),
+              "albums",
+            ),
+          ]);
+          const listedSongs = artistSongs.filter(
+            (track) => track.wrapperType === "track",
+          );
+          const listedAlbums = artistAlbums.filter(
+            (album) => album.wrapperType === "collection",
+          );
+          const [searchedSongs, searchedAlbums] =
+            listedSongs.length && listedAlbums.length
+              ? [[], []]
+              : await Promise.all([
+                  listedSongs.length
+                    ? Promise.resolve([])
+                    : loadArtistCatalog(
+                        searchItunes("song", artistLookupName, "artistTerm"),
+                        "tracks",
+                      ),
+                  listedAlbums.length
+                    ? Promise.resolve([])
+                    : loadArtistCatalog(
+                        searchItunes("album", artistLookupName, "artistTerm"),
+                        "albums",
+                      ),
+                ]);
+          const songs = listedSongs.length
+            ? listedSongs
+            : searchedSongs.filter(
+                (track) =>
+                  matchesArtistCredit(track.artistName, artistLookupName) &&
+                  artist?.artistId &&
+                  String(track.artistId) === String(artist.artistId),
+              );
+          const albums = listedAlbums.length
+            ? listedAlbums
+            : searchedAlbums.filter(
+                (album) =>
+                  matchesArtistCredit(album.artistName, artistLookupName) &&
+                  artist?.artistId &&
+                  String(album.artistId) === String(artist.artistId),
+              );
+          const seenTracks = new Set();
+          const topTracks = songs
+            .filter((track) =>
+              matchesArtistCredit(track.artistName, artistLookupName),
+            )
+            .filter((track) => !isNonStandardAlbumTitle(track.collectionName))
+            .filter((track) => {
+              const key = normalizeMusicName(track.trackName);
+              if (seenTracks.has(key)) return false;
+              seenTracks.add(key);
+              return true;
+            })
+            .slice(0, 5)
+            .map((track) => ({
+              id: track.trackId,
+              type: "song",
+              name: track.trackName,
+              trackId: track.trackId,
+              collectionId: track.collectionId,
+              collectionName: track.collectionName,
+              collectionArtistName: track.collectionArtistName,
+              collectionType: track.collectionType,
+              albumType: track.albumType,
+              trackCount: track.trackCount,
+              artistName: track.artistName,
+              imageUrl: track.artworkUrl100 || "",
+              releaseDate: track.releaseDate,
+              primaryGenreName: track.primaryGenreName,
+              country: track.country,
+              durationMs: track.trackTimeMillis,
+              length: formatTrackDuration(track.trackTimeMillis),
+              externalUrl: track.trackViewUrl,
+            }));
+          const uniqueAlbums = new Map();
+          albums
+            .filter(
+              (album) =>
+                matchesArtistCredit(album.artistName, artistLookupName) &&
+                Number(album.trackCount) > 1 &&
+                !isNonStandardAlbumTitle(album.collectionName),
+            )
+            .forEach((album) => {
+              const baseTitle = getAlbumEditionBaseTitle(album.collectionName);
+              const key = normalizeMusicName(baseTitle);
+              const previous = uniqueAlbums.get(key);
+              const isStandardEdition =
+                normalizeMusicName(album.collectionName) ===
+                normalizeMusicName(baseTitle);
+              const previousIsStandardEdition =
+                previous &&
+                normalizeMusicName(previous.collectionName) ===
+                  normalizeMusicName(
+                    getAlbumEditionBaseTitle(previous.collectionName),
+                  );
+              if (
+                !previous ||
+                (isStandardEdition && !previousIsStandardEdition)
+              ) {
+                uniqueAlbums.set(key, album);
+              }
+            });
+          const topAlbums = [...uniqueAlbums.values()]
+            .slice(0, 5)
+            .map((album) => ({
+              id: album.collectionId,
+              type: "album",
+              name: album.collectionName,
+              collectionId: album.collectionId,
+              collectionName: album.collectionName,
+              collectionArtistName: album.artistName,
+              collectionType: album.collectionType,
+              trackCount: Number(album.trackCount) || null,
+              releaseDate: album.releaseDate || null,
+              artist: album.artistName,
+              artistName: album.artistName,
+              primaryGenreName: album.primaryGenreName || null,
+              genres: album.primaryGenreName ? [album.primaryGenreName] : [],
+              imageUrl: album.artworkUrl100 || "",
+              collectionViewUrl: album.collectionViewUrl || "",
+              externalUrl: album.collectionViewUrl,
+            }));
 
-        updateExtraDetails({
-          tags: artist?.primaryGenreName ? [artist.primaryGenreName] : [],
-          topTracks,
-          topAlbums,
-          artistCatalogStatus:
-            (catalogFailures.has("tracks") && !topTracks.length) ||
-            (catalogFailures.has("albums") && !topAlbums.length)
-              ? "error"
-              : !topTracks.length && !topAlbums.length ? "empty" : "",
-        });
+          updateExtraDetails({
+            tags: artist?.primaryGenreName ? [artist.primaryGenreName] : [],
+            topTracks,
+            topAlbums,
+            artistCatalogStatus:
+              (catalogFailures.has("tracks") && !topTracks.length) ||
+              (catalogFailures.has("albums") && !topAlbums.length)
+                ? "error"
+                : !topTracks.length && !topAlbums.length
+                  ? "empty"
+                  : "",
+          });
         })(),
       );
     }
@@ -960,22 +1050,39 @@ export function useItemDetails(item, retryVersion = 0) {
       bookEdition: currentExtraDetails?.bookEdition || null,
       mangaDetails: currentExtraDetails?.mangaDetails || null,
       bookDetailErrors: currentExtraDetails?.bookDetailErrors || [],
-      author: item.author || currentExtraDetails?.bookAuthors?.map((author) => author.name).join(", "),
-      genres: item.type === "game" && currentExtraDetails?.gameGenres?.length
-        ? currentExtraDetails.gameGenres
-        : item.type !== "game" && currentExtraDetails?.tags?.length > 0
+      author:
+        item.author ||
+        currentExtraDetails?.bookAuthors
+          ?.map((author) => author.name)
+          .join(", "),
+      genres:
+        item.type === "game" && currentExtraDetails?.gameGenres?.length
+          ? currentExtraDetails.gameGenres
+          : item.type !== "game" && currentExtraDetails?.tags?.length > 0
+            ? currentExtraDetails.tags
+            : item.genres,
+      tags:
+        currentExtraDetails?.tags?.length > 0
           ? currentExtraDetails.tags
-          : item.genres,
-      tags: currentExtraDetails?.tags?.length > 0 ? currentExtraDetails.tags : item.tags,
+          : item.tags,
       followers: currentExtraDetails?.followers || item.followers,
       metricsCount: currentExtraDetails?.metricsCount || item.metricsCount,
-      bio: currentExtraDetails?.bookAuthorInfo?.bio || currentExtraDetails?.bookDescription || currentExtraDetails?.bio || item.summary || item.description || item.bio,
+      bio:
+        currentExtraDetails?.bookAuthorInfo?.bio ||
+        currentExtraDetails?.bookDescription ||
+        currentExtraDetails?.bio ||
+        item.summary ||
+        item.description ||
+        item.bio,
       bioSourceUrl: currentExtraDetails?.bioSourceUrl || item.bioSourceUrl,
-      bioSourceLabel: currentExtraDetails?.bioSourceLabel || item.bioSourceLabel,
+      bioSourceLabel:
+        currentExtraDetails?.bioSourceLabel || item.bioSourceLabel,
       topTracks: currentExtraDetails?.topTracks || [],
       topAlbums: currentExtraDetails?.topAlbums || [],
       artistCatalogStatus: currentExtraDetails?.artistCatalogStatus || "",
-      artistIdentityVerified: currentExtraDetails?.artistIdentityVerified || item.artistIdentityVerified,
+      artistIdentityVerified:
+        currentExtraDetails?.artistIdentityVerified ||
+        item.artistIdentityVerified,
       seriesGames: currentExtraDetails?.seriesGames || [],
       exclusiveGames: currentExtraDetails?.exclusiveGames || [],
       itemCount: currentExtraDetails?.itemCount || item.itemCount,
@@ -985,11 +1092,11 @@ export function useItemDetails(item, retryVersion = 0) {
       trackCount: currentExtraDetails?.trackCount || item.trackCount,
       collectionArtistName:
         currentExtraDetails?.collectionArtistName || item.collectionArtistName,
-      collectionType: currentExtraDetails?.collectionType || item.collectionType,
+      collectionType:
+        currentExtraDetails?.collectionType || item.collectionType,
       albumType: currentExtraDetails?.albumType || item.albumType,
       previewUrl: currentExtraDetails?.previewUrl || item.previewUrl,
-      primaryGenreName:
-        currentExtraDetails?.tags?.[0] || item.primaryGenreName,
+      primaryGenreName: currentExtraDetails?.tags?.[0] || item.primaryGenreName,
       collectionName:
         currentExtraDetails?.collectionName ||
         item.collectionName ||
@@ -1024,7 +1131,8 @@ export function useItemDetails(item, retryVersion = 0) {
           : item.labels || [],
       creditsSourceUrl:
         currentExtraDetails?.creditsSourceUrl || item.creditsSourceUrl,
-      developers: currentExtraDetails?.developers || item.developers || item.developer,
+      developers:
+        currentExtraDetails?.developers || item.developers || item.developer,
       rating: currentExtraDetails?.userRating || item.rating,
       esrbRating: currentExtraDetails?.esrbRating || item.esrbRating,
     },
