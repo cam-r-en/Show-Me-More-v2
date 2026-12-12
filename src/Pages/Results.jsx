@@ -129,6 +129,7 @@ export default function Results() {
   const navigate = useNavigate();
 
   const [results, setResults] = useState([]);
+  const [partialSources, setPartialSources] = useState([]);
   const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState({}); // Loading state per group
   const [loadMoreErrors, setLoadMoreErrors] = useState({});
@@ -154,9 +155,20 @@ export default function Results() {
       try {
         setLoading(true);
         setError(null);
+        setResults([]);
+        setPartialSources([]);
         setLoadMoreErrors({});
         const data = await fetchResultsByCategory(searchData, {
           signal: controller.signal,
+          onSourceItem: (item, index) => {
+            if (!controller.signal.aborted) {
+              setPartialSources((previous) => {
+                const next = [...previous];
+                next[index] = item;
+                return next;
+              });
+            }
+          },
         });
         if (controller.signal.aborted) return;
         setResults(data || []);
@@ -184,7 +196,11 @@ export default function Results() {
         setInitialItemCounts(initialCounts);
         setCollapsedGroups({});
       } catch (err) {
-        if (!controller.signal.aborted) setError(err);
+        if (!controller.signal.aborted) {
+          setError(err);
+          setLoading(false);
+          controller.abort();
+        }
       } finally {
         if (!controller.signal.aborted) setLoading(false);
       }
@@ -201,7 +217,7 @@ export default function Results() {
       />
     );
   }
-  if (error) {
+  if (error && !partialSources.some(Boolean)) {
     return (
       <main className="results-page">
         <div className="r-top">
@@ -307,6 +323,7 @@ export default function Results() {
           ...currentGroup.items,
           ...(currentGroup.sourceItem ? [currentGroup.sourceItem] : []),
         ],
+        { signal: searchControllerRef.current?.signal },
       );
 
       if (moreResults.rawCount === 0 || moreResults.hasMore === false) {
@@ -408,8 +425,53 @@ export default function Results() {
         </section>
       )}
 
+      {error && partialSources.some(Boolean) && (
+        <section className="sourceItemSection" aria-label="Searched items">
+          <p className="sourceItemLabel">Searched items</p>
+          <div className="r-card-grid sourceItemGrid">
+            {partialSources.filter(Boolean).map((item, index) => (
+              <div
+                key={`${item.id}-${index}`}
+                className="r-card sourceItemCard"
+                role="button"
+                tabIndex={0}
+                onClick={() => setSelectedItem(item)}
+                onKeyDown={(event) => {
+                  if (event.key === "Enter" || event.key === " ") {
+                    event.preventDefault();
+                    setSelectedItem(item);
+                  }
+                }}
+              >
+                {getResultImage(item) && (
+                  <img
+                    src={getResultImage(item)}
+                    alt={item.title}
+                    className={getResultImageClass(item)}
+                    onError={(event) => handleResultImageError(event, item)}
+                  />
+                )}
+                <div className="r-card-content">
+                  <h4>{item.title}</h4>
+                  {(item.artist || item.subtitle) && (
+                    <p className="sourceItemSubtitle">{item.artist || item.subtitle}</p>
+                  )}
+                </div>
+              </div>
+            ))}
+          </div>
+          {error && (
+            <ApiError
+              error={error}
+              category={searchData.category}
+              onRetry={() => setRetryCount((count) => count + 1)}
+            />
+          )}
+        </section>
+      )}
+
       {/* Grouped Subgenres */}
-      {results.length === 0 ? (
+      {loading || error ? null : results.length === 0 ? (
         <p className="no-results"> No results found. </p>
       ) : isGrouped ? (
         results.map((group, groupIndex) => {

@@ -27,7 +27,7 @@ The idea of this project spawned from a college course that taught the fundament
 ### Music
 _1. iTunes Search & Wikipedia_
   - Provide music catalog search, genres, album artwork, and descriptions without an API key
-  - Artist and album recommendations are based on shared genres
+  - Similar albums use related artists and album style tags. If those matches are unavailable, labeled genre or same-artist alternatives may be shown; provider outages can still prevent results.
   - Artist releases use the selected Apple Music artist ID. Credit-based recommendations can also identify an artist when exactly one searched candidate's catalog includes the same credited track;
       - Search results may not include every namesake. For ambiguous or credit-based cards, Wikidata must explicitly link the Apple ID before its Wikipedia biography and portrait are used.
       - Deezer artwork can also be corroborated by matching multiple releases or tracks. Missing or conflicting links leave details unavailable rather than guessing.
@@ -147,6 +147,14 @@ be evicted sooner; unavailable or full storage can also cause requests to repeat
 First-time requests, changing searches, images, and uncached responses can still
 contact providers. Each visitor has a separate browser cache; successful game
 responses are also cached by the Worker at Cloudflare's edge.
+
+Apple catalog requests in a browser share in-flight lookups and are spaced out
+to reduce bursts. A 403 or 429 pauses new uncached Apple requests for 30 seconds;
+cached results remain available. Similar-album searches consider up to ten
+related artists, and similar-artist searches initially show up to ten results
+with more available through pagination. Searches can therefore take longer or
+return fewer recommendations than before, and Apple can still refuse requests.
+When available, the searched item remains visible if recommendations fail.
 
 GitHub Pages serves static files and cannot protect the Spotify client secret.
 The Spotify client-credentials flow currently used by the app needs a secure

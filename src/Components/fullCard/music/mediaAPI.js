@@ -5,6 +5,7 @@ import {
 } from "../utility.js";
 import { cachedCatalogValue, cachedPublicResponse } from "../../catalogCache.js";
 import { fetchWithTimeout } from "../../requestQueue.js";
+import { fetchAppleCatalog } from "./appleCatalog.js";
 
 const deezerRelatedArtistCache = new Map();
 const deezerArtistImageCache = new Map();
@@ -347,10 +348,11 @@ export async function fetchMusicBrainzAlbumLabels(
 }
 
 // iTunes catalog search and lookup.
-async function fetchItunes(url) {
+async function fetchItunes(url, signal) {
   try {
-    return await cachedPublicResponse(url, () => fetch(url));
+    return await fetchAppleCatalog(url, signal);
   } catch (error) {
+    if (error?.name === "AbortError" || error?.message?.includes("iTunes request failed:")) throw error;
     console.warn("iTunes network request failed:", error);
     throw new Error("iTunes network error. Check your connection and try again.");
   }
@@ -377,6 +379,7 @@ export async function searchItunes(entity, term, options = {}) {
 
   const response = await fetchItunes(
     `https://itunes.apple.com/search?${params.toString()}`,
+    options.signal,
   );
   if (!response.ok) {
     throw new Error(`iTunes search failed: ${response.status}`);
@@ -400,6 +403,7 @@ export async function lookupItunes(id, entity, options = {}) {
 
   const response = await fetchItunes(
     `https://itunes.apple.com/lookup?${params.toString()}`,
+    options.signal,
   );
   if (!response.ok) {
     throw new Error(`iTunes lookup failed: ${response.status}`);
@@ -617,14 +621,15 @@ export const searchSpotifyItem = async (type, name, artistName, token) => {
 };
 
 // Fetch every Spotify track page for albums without an iTunes track listing.
-export async function fetchSpotifyAlbumTracks(albumId, token) {
+export async function fetchSpotifyAlbumTracks(albumId, token, { signal } = {}) {
   const tracks = [];
   let nextUrl = `https://api.spotify.com/v1/albums/${encodeURIComponent(albumId)}/tracks?limit=50`;
 
   while (nextUrl) {
     const response = await cachedPublicResponse(nextUrl, () => fetch(nextUrl, {
       headers: { Authorization: `Bearer ${token}` },
-    }));
+      signal,
+    }), signal);
     if (!response.ok) {
       throw new Error(`Spotify album tracks failed: ${response.status}`);
     }
@@ -840,14 +845,14 @@ function getDeezerArtistCandidates(searchResults, artistName) {
   return exactNameMatches.length ? exactNameMatches : matchingArtists;
 }
 
-async function findDeezerArtistByReleases(candidates, artistId) {
+async function findDeezerArtistByReleases(candidates, artistId, signal) {
   if (
     !artistId ||
     candidates.length === 0 ||
     candidates.length > DEEZER_MAX_AMBIGUOUS_ARTISTS
   ) return null;
 
-  const releases = await lookupItunes(artistId, "album", { limit: 200 });
+  const releases = await lookupItunes(artistId, "album", { limit: 200, signal });
   const releaseKeys = new Set(
     releases
       .filter(
@@ -887,7 +892,7 @@ async function findDeezerArtistByReleases(candidates, artistId) {
   const verified = matches.filter(Boolean);
   if (verified.length) return verified.length === 1 ? verified[0] : null;
 
-  const tracks = await lookupItunes(artistId, "song", { limit: 200 });
+  const tracks = await lookupItunes(artistId, "song", { limit: 200, signal });
   const trackKey = (title, artist) =>
     `${normalizeMusicName(parseTrackCredits(title).title)}:${normalizeMusicName(splitArtistCredits(artist)[0])}`;
   const trackKeys = new Set(
@@ -913,17 +918,19 @@ export async function fetchDeezerArtistImage(
   artistName,
   artistId = null,
   requireVerifiedIdentity = false,
+  { signal } = {},
 ) {
+  if (signal?.aborted) throw new DOMException("Request cancelled.", "AbortError");
   if (!artistName) return "";
 
   const cacheKey = `${artistName.trim().toLowerCase()}::${artistId || ""}::${requireVerifiedIdentity}`;
-  if (!deezerArtistImageCache.has(cacheKey)) {
-    const request = searchDeezerArtists(artistName)
+  const loadImage = () => searchDeezerArtists(artistName)
       .then(async (searchResults) => {
+        if (signal?.aborted) throw new DOMException("Request cancelled.", "AbortError");
         const candidates = getDeezerArtistCandidates(searchResults, artistName);
         const artist = candidates.length === 1 && !requireVerifiedIdentity
           ? candidates[0]
-          : await findDeezerArtistByReleases(candidates, artistId);
+          : await findDeezerArtistByReleases(candidates, artistId, signal);
         const imageUrls = [
           artist?.picture_xl,
           artist?.picture_big,
@@ -937,7 +944,17 @@ export async function fetchDeezerArtistImage(
               !/2a96cbd8b46e442fc41c2b86b821562f/i.test(imageUrl),
           ) || ""
         );
-      })
+      });
+  if (signal && !deezerArtistImageCache.has(cacheKey)) {
+    const image = await loadImage();
+    if (signal.aborted) throw new DOMException("Request cancelled.", "AbortError");
+    if (!deezerArtistImageCache.has(cacheKey)) {
+      deezerArtistImageCache.set(cacheKey, Promise.resolve(image));
+    }
+    return image;
+  }
+  if (!deezerArtistImageCache.has(cacheKey)) {
+    const request = loadImage()
       .catch((error) => {
         deezerArtistImageCache.delete(cacheKey);
         throw error;
@@ -945,7 +962,9 @@ export async function fetchDeezerArtistImage(
     deezerArtistImageCache.set(cacheKey, request);
   }
 
-  return deezerArtistImageCache.get(cacheKey);
+  const image = await deezerArtistImageCache.get(cacheKey);
+  if (signal?.aborted) throw new DOMException("Request cancelled.", "AbortError");
+  return image;
 }
 
 export async function fetchDeezerRelatedArtists(artistName) {

@@ -508,7 +508,9 @@ agree on the returned shape.
   and song selections are diversified by artist and album. Similar artists are
   ranked from shared track credits/collaborators rather than a Last.fm score.
   Similar albums use related artists and MusicBrainz style tags, then validate
-  full-album releases and optional length filters; a separate group can show
+  full-album releases and optional length filters. If no related-artist albums
+  are found, clearly labeled genre albums or other albums by the same artist
+  may be shown instead; provider errors can still prevent results. A separate group can show
   albums with the same title by different artists. Similar-song searches
   resolve the selected track and offer other tracks in its genre. Artist/album
   identities are retained where available so detail requests don't rely only
@@ -520,6 +522,10 @@ agree on the returned shape.
   album tags, and recording credits (paced and cached). Use this layer for
   provider endpoint/response behavior; keep recommendation or UI policy in
   `musicResults.js` / `useItemDetails.js`.
+- [`src/Components/fullCard/music/appleCatalog.js`](./src/Components/fullCard/music/appleCatalog.js)
+  — shares and spaces browser requests to Apple, cancels unused work, and pauses
+  uncached requests briefly after a 403 or 429. Successful responses use the
+  shared catalog cache; the queue and cooldown are per browser tab.
 
 #### Games
 

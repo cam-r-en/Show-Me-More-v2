@@ -179,6 +179,7 @@ async function formatMusicArtist(
           spotifyImageFallback: item.spotifyImageUrl || "",
           artistId: item.artistId,
           artistNameAmbiguous: item.artistNameAmbiguous,
+          signal,
         })
       : FALLBACK_ARTIST_IMAGE,
   ]);
@@ -374,19 +375,21 @@ function isSingleAlbumRelease(item) {
 async function searchItunes(entity, term, options = {}) {
   const { items } = await searchItunesPage(entity, term, {
     limit: options.limit ?? (entity === "album" ? 100 : 50),
+    signal: options.signal,
   });
   return items;
 }
 
 // Search Spotify when iTunes has no matching album, then adapt its fields to the
 // same shape as iTunes so the existing matching and suggestion rendering can be reused.
-async function searchSpotifyAlbums(term, token) {
+async function searchSpotifyAlbums(term, token, signal) {
   const url = `https://api.spotify.com/v1/search?q=${encodeURIComponent(term)}&type=album&limit=50`;
   const response = await cachedPublicResponse(url, () => fetch(url,
     {
       headers: { Authorization: `Bearer ${token}` },
+      signal,
     },
-  ));
+  ), signal);
   if (!response.ok) {
     throw new Error(
       `Spotify album search error: ${response.status} ${response.statusText}`,
@@ -406,7 +409,7 @@ async function searchSpotifyAlbums(term, token) {
   }));
 }
 
-async function searchAlbumCatalogByArtist(query, matchesQuery) {
+async function searchAlbumCatalogByArtist(query, matchesQuery, signal) {
   const explicitArtist = query.match(/^(.+?)\s+by\s+(.+)$/i)?.[2];
   const words = query
     .trim()
@@ -420,7 +423,7 @@ async function searchAlbumCatalogByArtist(query, matchesQuery) {
 
   for (const artistTerm of [...new Set(artistTerms)]) {
     const artists = await searchItunes("musicArtist", artistTerm, {
-      limit: 10,
+      limit: 10, signal,
     });
     const artist = artists.find(
       (candidate) =>
@@ -430,7 +433,7 @@ async function searchAlbumCatalogByArtist(query, matchesQuery) {
     if (!artist?.artistId) continue;
 
     const albums = await lookupItunes(artist.artistId, "album", {
-      limit: 200,
+      limit: 200, signal,
     });
     const matches = albums.filter(
       (album) => album.collectionName && matchesQuery(album),
@@ -442,7 +445,8 @@ async function searchAlbumCatalogByArtist(query, matchesQuery) {
 }
 
 // Rank album or artist suggestions while retaining the selected catalog identity.
-export async function fetchMusicSuggestions(type, query) {
+export async function fetchMusicSuggestions(type, query, { signal } = {}) {
+  throwIfSearchAborted(signal);
   const isAlbum = type === "album";
   if (!isAlbum && type !== "artist") {
     throw new Error(`Unsupported music suggestion type: ${type}`);
@@ -492,10 +496,11 @@ export async function fetchMusicSuggestions(type, query) {
     let itunesFailed = false;
     const searchApple = async (term, limit = 100) => {
       try {
-        return (await searchItunes(entity, term, { limit })).filter(
+        return (await searchItunes(entity, term, { limit, signal })).filter(
           matchesQuery,
         );
       } catch (error) {
+        if (error?.name === "AbortError") throw error;
         itunesFailed = true;
         searchErrors.push(error);
         return [];
@@ -511,11 +516,13 @@ export async function fetchMusicSuggestions(type, query) {
         1500,
       );
       if (spotifyToken) {
+        throwIfSearchAborted(signal);
         try {
-          matches = (await searchSpotifyAlbums(query, spotifyToken)).filter(
+          matches = (await searchSpotifyAlbums(query, spotifyToken, signal)).filter(
             matchesQuery,
           );
         } catch (error) {
+          if (error?.name === "AbortError") throw error;
           searchErrors.push(error);
         }
       }
@@ -539,8 +546,9 @@ export async function fetchMusicSuggestions(type, query) {
     // known album, especially for explicit "album by artist" queries.
     if (matches.length === 0 && !itunesFailed) {
       try {
-        matches = await searchAlbumCatalogByArtist(query, matchesQuery);
+        matches = await searchAlbumCatalogByArtist(query, matchesQuery, signal);
       } catch (error) {
+        if (error?.name === "AbortError") throw error;
         searchErrors.push(error);
       }
     }
@@ -549,7 +557,7 @@ export async function fetchMusicSuggestions(type, query) {
       throw searchErrors[0];
     }
   } else {
-    matches = (await searchItunes(entity, query)).filter((item) =>
+    matches = (await searchItunes(entity, query, { signal })).filter((item) =>
       normalizeSuggestionText(item.artistName).includes(normalizedQuery),
     );
   }
@@ -578,22 +586,21 @@ export async function fetchMusicSuggestions(type, query) {
       const name = item.artistName.trim().toLowerCase();
       nameCounts.set(name, (nameCounts.get(name) || 0) + 1);
     });
-    const [spotifyToken, wikiImageResults] = await Promise.all([
-      withTimeout(getSpotifyAccessToken(), null, 1500),
-      Promise.allSettled(
+    const wikiImageResults = await Promise.allSettled(
         artistMatches.map((item) =>
           nameCounts.get(item.artistName.trim().toLowerCase()) > 1
             ? Promise.resolve({})
             : withTimeout(
             fetchWikipediaArtistSummary(
               formatArtistDisplayName(item.artistName),
+              { signal },
             ),
             {},
             1800,
           ),
         ),
-      ),
-    ]);
+      );
+    throwIfSearchAborted(signal);
     const wikiImages = wikiImageResults.map((result, index) => {
       if (result.status === "fulfilled") return result.value;
       console.warn(
@@ -605,21 +612,15 @@ export async function fetchMusicSuggestions(type, query) {
 
     return Promise.all(
       artistMatches.map(async (item, index) => {
+        throwIfSearchAborted(signal);
         const wikiImage = wikiImages[index].imageUrl || "";
-        const providerImage = await resolveArtistImage(
-          item.artistName,
-          spotifyToken,
-          {
-            skipWikipedia: true,
-            artistId: item.artistId,
-            artistNameAmbiguous:
-              nameCounts.get(item.artistName.trim().toLowerCase()) > 1,
-          },
+        const ambiguous = nameCounts.get(item.artistName.trim().toLowerCase()) > 1;
+        const customImage = ambiguous ? null : getCustomImage(
+          formatArtistDisplayName(item.artistName),
+          "music",
         );
         const imageUrl =
-          providerImage !== FALLBACK_ARTIST_IMAGE
-            ? providerImage
-            : wikiImage || FALLBACK_ARTIST_IMAGE;
+          customImage || wikiImage || FALLBACK_ARTIST_IMAGE;
 
         return {
           id: String(item.artistId),
@@ -634,8 +635,7 @@ export async function fetchMusicSuggestions(type, query) {
           ].filter(Boolean).join(" · "),
           primaryGenreName: item.primaryGenreName,
           artistId: item.artistId,
-          artistNameAmbiguous:
-            nameCounts.get(item.artistName.trim().toLowerCase()) > 1,
+          artistNameAmbiguous: ambiguous,
           imageUrl,
           externalUrl: item.artistLinkUrl,
         };
@@ -1114,6 +1114,7 @@ export async function fetchMoreGenreResults(
   offset = 30,
   limit = 30,
   previouslyShownItems = [],
+  { signal } = {},
 ) {
   if (pagination?.entity === "creditArtist") {
     if (!Array.isArray(pagination.candidates)) {
@@ -1127,6 +1128,7 @@ export async function fetchMoreGenreResults(
       spotifyToken,
       offset,
       limit,
+      signal,
     );
   }
   if (pagination?.entity === "creditAlbum") {
@@ -1178,7 +1180,7 @@ export async function fetchMoreGenreResults(
 }
 
 // Resolve selected catalog identities before similarity and credit searches.
-async function findArtistRecord(selection) {
+async function findArtistRecord(selection, signal) {
   const name = (
     selection.itunesArtistName || selection.name || selection.title || ""
   ).trim();
@@ -1194,7 +1196,7 @@ async function findArtistRecord(selection) {
     };
   }
 
-  const candidates = await searchItunes("musicArtist", name);
+  const candidates = await searchItunes("musicArtist", name, { signal });
   const exactMatches = candidates.filter(
     (candidate) =>
       candidate.artistName.trim().toLowerCase() === name.toLowerCase(),
@@ -1212,7 +1214,7 @@ async function findArtistRecord(selection) {
   return matchingArtists[0] || { artistName: name };
 }
 
-async function findAlbumRecord(selection) {
+async function findAlbumRecord(selection, signal) {
   const name = (selection.name || selection.title || "").trim();
   const artist = selection.artist || selection.subtitle || "";
   if (!name) return null;
@@ -1239,7 +1241,7 @@ async function findAlbumRecord(selection) {
   const candidates = await searchItunesPage(
     "album",
     `${name} ${artist}`.trim(),
-    { limit: 50 },
+    { limit: 50, signal },
   );
   const exactMatch = candidates.items.find(
     (candidate) =>
@@ -1249,11 +1251,15 @@ async function findAlbumRecord(selection) {
   );
   if (exactMatch) return exactMatch;
 
-  if (selection.collectionId) {
-    const selectedMatch = candidates.items.find(
-      (candidate) => String(candidate.collectionId) === String(selection.collectionId),
+  if (artist) {
+    const catalog = await getArtistAlbumCatalog(artist, signal);
+    const artistAlbum = catalog.find(
+      (candidate) =>
+        candidate.wrapperType === "collection" &&
+        normalizeKey(candidate.collectionName) === normalizeKey(name) &&
+        normalizeKey(candidate.artistName) === normalizeKey(artist),
     );
-    if (selectedMatch) return selectedMatch;
+    return artistAlbum || selectedRecord;
   }
 
   return (
@@ -1312,12 +1318,12 @@ async function findSongRecord(selection) {
   );
 }
 
-async function resolveAlbumGenre(album) {
+async function resolveAlbumGenre(album, signal) {
   if (album.primaryGenreName) return album.primaryGenreName;
   const artistName = album.artistName || album.artist;
   if (!artistName) return "";
   if (album.collectionId && !album.spotifyAlbumId) {
-    const records = await lookupItunes(album.collectionId, "song", { limit: 1 });
+    const records = await lookupItunes(album.collectionId, "song", { limit: 1, signal });
     const collection = records.find(
       (record) =>
         record.wrapperType === "collection" &&
@@ -1327,7 +1333,7 @@ async function resolveAlbumGenre(album) {
     if (collection?.artistId) album = { ...album, artistId: collection.artistId };
   }
   if (album.artistId) {
-    const records = await lookupItunes(album.artistId, "album", { limit: 1 });
+    const records = await lookupItunes(album.artistId, "album", { limit: 1, signal });
     const artist = records.find(
       (record) =>
         record.wrapperType === "artist" &&
@@ -1335,7 +1341,7 @@ async function resolveAlbumGenre(album) {
     );
     return artist?.primaryGenreName || "";
   }
-  const artist = await findExactArtistRecord(artistName);
+  const artist = await findExactArtistRecord(artistName, signal);
   return artist?.primaryGenreName || "";
 }
 
@@ -1402,8 +1408,8 @@ function hasCredit(credits, artistName) {
     : false;
 }
 
-async function findExactArtistRecord(name) {
-  const candidates = await searchItunes("musicArtist", name);
+async function findExactArtistRecord(name, signal) {
+  const candidates = await searchItunes("musicArtist", name, { signal });
   const matches = candidates.filter(
     (candidate) =>
       candidate.artistName.trim().toLowerCase() === name.trim().toLowerCase(),
@@ -1414,27 +1420,23 @@ async function findExactArtistRecord(name) {
   return matches[0] || null;
 }
 
-async function getArtistAlbumCatalog(artistName) {
+async function getArtistAlbumCatalog(artistName, signal) {
+  throwIfSearchAborted(signal);
   const cacheKey = normalizeKey(artistName);
-  if (!artistAlbumCatalogCache.has(cacheKey)) {
-    const request = (async () => {
-      const artist = await findExactArtistRecord(artistName);
-      return artist?.artistId
-        ? lookupItunes(artist.artistId, "album", { limit: 200 })
-        : [];
-    })().catch((error) => {
-      artistAlbumCatalogCache.delete(cacheKey);
-      throw error;
-    });
-    artistAlbumCatalogCache.set(cacheKey, request);
-  }
-  return artistAlbumCatalogCache.get(cacheKey);
+  if (artistAlbumCatalogCache.has(cacheKey)) return artistAlbumCatalogCache.get(cacheKey);
+  const artist = await findExactArtistRecord(artistName, signal);
+  const albums = artist?.artistId
+    ? await lookupItunes(artist.artistId, "album", { limit: 200, signal })
+    : [];
+  throwIfSearchAborted(signal);
+  artistAlbumCatalogCache.set(cacheKey, albums);
+  return albums;
 }
 
 // Apple artist lookups include tracks where the artist appears as a guest.
-async function getArtistTrackCredits(artist) {
+async function getArtistTrackCredits(artist, signal) {
   if (!artist?.artistId) return [];
-  const tracks = await lookupItunes(artist.artistId, "song", { limit: 200 });
+  const tracks = await lookupItunes(artist.artistId, "song", { limit: 200, signal });
   return tracks.filter((track) => track.trackName);
 }
 
@@ -1448,7 +1450,8 @@ function addCreditArtistId(candidate, track) {
   if (!candidate.creditArtistIds.includes(id)) candidate.creditArtistIds.push(id);
 }
 
-async function findCreditArtistRecord(candidate) {
+async function findCreditArtistRecord(candidate, signal) {
+  throwIfSearchAborted(signal);
   const ids = candidate.creditArtistIds || [];
   const cacheKey = JSON.stringify([ids, candidate.creditTrackIds || []]);
   const cached = creditArtistRecordCache.get(candidate);
@@ -1460,7 +1463,7 @@ async function findCreditArtistRecord(candidate) {
       candidates = ids.map((id) => ({ artistId: id }));
     } else {
       if (!candidate.creditTrackIds?.length) return null;
-      const artists = await searchItunes("musicArtist", candidate.name);
+      const artists = await searchItunes("musicArtist", candidate.name, { signal });
       const exact = artists.filter((artist) =>
         artist.artistId &&
         artist.artistName?.trim().toLowerCase() === candidate.name.trim().toLowerCase(),
@@ -1475,6 +1478,7 @@ async function findCreditArtistRecord(candidate) {
         const id = String(artist.artistId);
         const records = await lookupItunes(id, ids.length ? "album" : "song", {
           limit: ids.length ? 1 : 200,
+          signal,
         });
         const record = records.find((entry) =>
           entry.wrapperType === "artist" &&
@@ -1486,13 +1490,15 @@ async function findCreditArtistRecord(candidate) {
           entry.wrapperType === "track" && sharedTracks.has(String(entry.trackId)),
         )) return record;
         return null;
-      }),
+      }, signal),
     ));
     const verified = matches.filter(Boolean);
     const artist = verified.length === 1 ? verified[0] : null;
     creditArtistRecordCache.set(candidate, { key: cacheKey, artist });
     return artist;
   } catch (error) {
+    if (error?.name === "AbortError") throw error;
+    if (/\biTunes\b.*\b(?:403|429)\b/i.test(error?.message || "")) throw error;
     console.warn(`Could not verify the catalog identity for "${candidate.name}":`, error);
     return null;
   }
@@ -1503,16 +1509,20 @@ async function formatCreditArtistPage(
   spotifyToken,
   offset = 0,
   limit = 30,
+  signal,
 ) {
   const pageCandidates = candidates.slice(offset, offset + limit);
   const artists = await mapWithConcurrency(
     pageCandidates,
     MAX_GENRE_ARTWORK_CONCURRENCY,
-    findCreditArtistRecord,
+    (candidate) => findCreditArtistRecord(candidate, signal),
+    signal,
   );
-  const verifiedProfiles = fetchVerifiedArtistProfiles(
+  const verifiedProfiles = await fetchVerifiedArtistProfiles(
     artists.filter(Boolean).map((artist) => artist.artistId),
+    { signal },
   ).catch((error) => {
+    if (error?.name === "AbortError") throw error;
     console.warn("Could not verify linked artist profiles; using available catalog artwork:", error);
     return {};
   });
@@ -1525,9 +1535,10 @@ async function formatCreditArtistPage(
         { ...(artist || { artistName: candidate.name }), artistNameAmbiguous: true },
         null,
         spotifyToken,
-        { loadBio: false, loadImage: true, verifiedProfiles },
+        { loadBio: false, loadImage: true, verifiedProfiles, signal },
       );
     },
+    signal,
   );
 
   return {
@@ -1538,9 +1549,9 @@ async function formatCreditArtistPage(
 }
 
 // Rank direct collaborators first, then artists who share credits with those collaborators.
-async function fetchSimilarArtistsByCredits(artist) {
+async function fetchSimilarArtistsByCredits(artist, signal) {
   const artistName = artist.artistName;
-  const seedCredits = await getArtistTrackCredits(artist);
+  const seedCredits = await getArtistTrackCredits(artist, signal);
   const directCollaborators = new Map();
 
   for (const track of seedCredits) {
@@ -1577,9 +1588,9 @@ async function fetchSimilarArtistsByCredits(artist) {
 
   const collaboratorCatalogs = await Promise.all(
     topCollaborators.map(async (collaborator) => {
-      const collaboratorRecord = await findCreditArtistRecord(collaborator);
+      const collaboratorRecord = await findCreditArtistRecord(collaborator, signal);
       if (!collaboratorRecord?.artistId) return [];
-      return getArtistTrackCredits(collaboratorRecord);
+      return getArtistTrackCredits(collaboratorRecord, signal);
     }),
   );
 
@@ -1626,18 +1637,25 @@ async function fetchSimilarArtistsByCredits(artist) {
 }
 
 // Find full albums by Deezer-related artists, not by the source album's features.
-async function fetchSimilarAlbums(album, lengthsFilter) {
+async function fetchSimilarAlbums(album, lengthsFilter, signal) {
+  throwIfSearchAborted(signal);
   const albumName = album.collectionName;
   const artistName = album.artistName || "";
   const sourceAlbumKey = getAlbumKey(albumName, artistName);
   let seedTracks = [];
-  if (album.spotifyAlbumId) {
+  if (
+    album.collectionId &&
+    String(album.collectionId) !== String(album.spotifyAlbumId || "")
+  ) {
+    seedTracks = await lookupItunes(album.collectionId, "song", { limit: 200, signal });
+  } else if (album.spotifyAlbumId) {
     if (!album.spotifyToken) {
       throw new Error("Spotify access token is required for this album's track credits.");
     }
     seedTracks = (await fetchSpotifyAlbumTracks(
       album.spotifyAlbumId,
       album.spotifyToken,
+      { signal },
     )).map((track) => ({
       trackId: `${track.name}::${track.artists.join(",")}`,
       trackName: track.name,
@@ -1648,8 +1666,6 @@ async function fetchSimilarAlbums(album, lengthsFilter) {
       releaseDate: album.releaseDate,
       collectionViewUrl: album.collectionViewUrl,
     }));
-  } else if (album.collectionId) {
-    seedTracks = await lookupItunes(album.collectionId, "song", { limit: 200 });
   }
   const sourceCredits = new Set();
   splitArtistCredits(artistName).forEach((credit) =>
@@ -1663,7 +1679,7 @@ async function fetchSimilarAlbums(album, lengthsFilter) {
 
   const sourceLeadNames = splitArtistCredits(artistName);
   let tagLookupError = null;
-  const [albumTags, relatedArtistGroups] = await Promise.all([
+  const [albumTags, relatedArtistResults] = await Promise.all([
     fetchMusicBrainzAlbumTags(albumName, artistName).catch((error) => {
       tagLookupError = error;
       if (error?.name === "MusicBrainzRequestError" && error.retryable) {
@@ -1678,34 +1694,44 @@ async function fetchSimilarAlbums(album, lengthsFilter) {
       }
       return [];
     }),
-    Promise.all(
+    Promise.allSettled(
       sourceLeadNames.map((name) => fetchDeezerRelatedArtists(name)),
     ),
   ]);
   const styleWeights = getAlbumStyleWeights(albumTags);
+  throwIfSearchAborted(signal);
   if (!styleWeights.size && !tagLookupError) {
     console.warn(
       `No usable album-specific style tags found for "${albumName}" by ${artistName}; using related-artist ranking.`,
     );
   }
   const relatedArtists = new Map();
-  relatedArtistGroups.flat().forEach((candidate) => {
+  const relatedErrors = relatedArtistResults
+    .filter((result) => result.status === "rejected")
+    .map((result) => result.reason);
+  relatedErrors.forEach((error) => {
+    console.warn("Could not load related artists for album recommendations:", error);
+  });
+  relatedArtistResults
+    .filter((result) => result.status === "fulfilled")
+    .flatMap((result) => result.value)
+    .forEach((candidate) => {
     const key = normalizeKey(candidate.name);
     if (!key || sourceCredits.has(key)) return;
     const current = relatedArtists.get(key);
     if (!current || candidate.rank < current.rank) {
       relatedArtists.set(key, candidate);
     }
-  });
+    });
 
   const prioritizedArtists = [...relatedArtists.values()]
     .sort((left, right) => left.rank - right.rank)
-    .slice(0, 20);
+    .slice(0, 10);
   const rankedAlbums = new Map();
   for (let index = 0; index < prioritizedArtists.length; index += 5) {
     const batch = await Promise.all(
       prioritizedArtists.slice(index, index + 5).map(async (relatedArtist) => {
-        const albums = await getArtistAlbumCatalog(relatedArtist.name);
+        const albums = await getArtistAlbumCatalog(relatedArtist.name, signal);
         return albums
           .filter((candidate) => {
             const albumArtists = splitArtistCredits(candidate.artistName);
@@ -1751,7 +1777,7 @@ async function fetchSimilarAlbums(album, lengthsFilter) {
     });
   }
 
-  return [...rankedAlbums.values()]
+  const items = [...rankedAlbums.values()]
     .sort(
       (left, right) =>
         right.score - left.score ||
@@ -1759,16 +1785,72 @@ async function fetchSimilarAlbums(album, lengthsFilter) {
         left.albumIndex - right.albumIndex,
     )
     .map(({ item }) => formatItunesAlbum(item));
+  if (items.length) {
+    return {
+      items,
+      note: relatedErrors.length
+        ? "Some related-artist data was unavailable, so recommendations may be incomplete."
+        : "",
+    };
+  }
+
+  const genreName = album.primaryGenreName;
+  const seen = new Set([sourceAlbumKey]);
+  if (genreName) {
+    const genrePage = await searchItunesPage("album", genreName, { limit: 200, signal });
+    const fallbackItems = genrePage.items.filter((candidate) => {
+      if (candidate.wrapperType !== "collection" || !candidate.collectionName ||
+          !candidate.artistName || !matchesGenre(candidate, genreName) ||
+          !hasEligibleTrackCount(candidate, lengthsFilter)) return false;
+      const key = getAlbumKey(candidate.collectionName, candidate.artistName);
+      if (seen.has(key) || splitArtistCredits(candidate.artistName)
+        .some((name) => sourceCredits.has(normalizeKey(name)))) return false;
+      seen.add(key);
+      return true;
+    }).map((candidate) => formatItunesAlbum(candidate, genreName));
+    if (fallbackItems.length) {
+      return {
+        items: fallbackItems,
+        fallbackLabel: `Other ${genreName} albums`,
+        note: `Related-artist albums were unavailable; showing other ${genreName} albums instead.`,
+      };
+    }
+  }
+
+  const leadArtist = sourceLeadNames[0];
+  if (leadArtist) {
+    const catalog = await getArtistAlbumCatalog(leadArtist, signal);
+    const artistItems = catalog.filter((candidate) => {
+      if (candidate.wrapperType !== "collection" || !candidate.collectionName ||
+          !candidate.artistName || !hasEligibleTrackCount(candidate, lengthsFilter) ||
+          !splitArtistCredits(candidate.artistName)
+            .some((name) => normalizeKey(name) === normalizeKey(leadArtist)) ||
+          isNonStandardAlbumTitle(candidate.collectionName)) return false;
+      const key = getAlbumKey(candidate.collectionName, candidate.artistName);
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    }).map((candidate) => formatItunesAlbum(candidate));
+    if (artistItems.length) {
+      return {
+        items: artistItems,
+        fallbackLabel: `More albums by ${leadArtist}`,
+        note: `Related-artist and genre matches were unavailable; showing other albums by ${leadArtist} instead.`,
+      };
+    }
+  }
+  if (relatedErrors.length) throw relatedErrors[0];
+  return { items: [], note: "No related-artist, genre, or other artist albums were found." };
 }
 
-async function fetchSameTitleAlbums(album) {
+async function fetchSameTitleAlbums(album, signal) {
   const albumName = album.collectionName || "";
   if (!albumName) return [];
 
   const artistNames = new Set(
     splitArtistCredits(album.artistName || "").map(normalizeKey),
   );
-  const { items } = await searchItunesPage("album", albumName, { limit: 50 });
+  const { items } = await searchItunesPage("album", albumName, { limit: 50, signal });
   const sameTitleAlbums = new Map();
 
   items
@@ -1800,7 +1882,7 @@ async function fetchSameTitleAlbums(album) {
 }
 
 // Dispatch the form's music search to the corresponding discovery flow.
-export async function fetchMusicResults(formData, { signal } = {}) {
+export async function fetchMusicResults(formData, { signal, onSourceItem } = {}) {
   const subcategory = (formData.subcategory || "").toLowerCase();
   const subfield = formData.subfield;
   const needsSpotifyToken =
@@ -1844,8 +1926,16 @@ export async function fetchMusicResults(formData, { signal } = {}) {
         .slice(0, 5);
 
       return Promise.all(
-        selections.map(async (selection) => {
-          const artist = await findArtistRecord(selection);
+        selections.map(async (selection, index) => {
+          const enteredName = selection.name || selection.title;
+          onSourceItem?.({
+            ...selection,
+            id: selection.id || selection.artistId || `artist:${enteredName}`,
+            name: enteredName,
+            title: enteredName,
+            type: "artist",
+          }, index);
+          const artist = await findArtistRecord(selection, signal);
           if (!artist) return null;
           const name = artist.artistName || selection.name || selection.title;
           const genreName =
@@ -1853,18 +1943,31 @@ export async function fetchMusicResults(formData, { signal } = {}) {
             selection.primaryGenreName ||
             selection.genres?.[0] ||
             "";
-          const sourceItem = await formatMusicArtist(
-            artist,
+          const initialSource = await formatMusicArtist(
+            { ...selection, ...artist },
             genreName,
             spotifyToken,
+            { loadBio: false, loadImage: false, signal },
           );
-          const candidates = await fetchSimilarArtistsByCredits({
-            ...artist,
-            artistName: name,
-          });
+          onSourceItem?.(initialSource, index);
+          const [sourceItem, candidates] = await Promise.all([
+            formatMusicArtist(
+              { ...selection, ...artist },
+              genreName,
+              spotifyToken,
+              { signal },
+            ),
+            fetchSimilarArtistsByCredits({
+              ...artist,
+              artistName: name,
+            }, signal),
+          ]);
           const page = await formatCreditArtistPage(
             candidates,
             spotifyToken,
+            0,
+            10,
+            signal,
           );
 
           return {
@@ -1906,36 +2009,59 @@ export async function fetchMusicResults(formData, { signal } = {}) {
         .slice(0, 5);
 
       const albumGroups = await Promise.all(
-        selections.map(async (selection) => {
-          const album = await findAlbumRecord(selection);
-          if (!album) return null;
+        selections.map(async (selection, index) => {
+          const enteredName = selection.name || selection.title;
+          onSourceItem?.({
+            ...selection,
+            id: selection.id || selection.collectionId || `album:${enteredName}`,
+            name: enteredName,
+            title: enteredName,
+            type: "album",
+          }, index);
+          const album = await findAlbumRecord(selection, signal);
+          if (!album) {
+            throw new Error(`iTunes could not find the album "${enteredName}". Try selecting it from the search suggestions.`);
+          }
           const artistName = album.artistName || selection.artist || "";
           const albumName = album.collectionName || selection.name || selection.title;
-          const genreName = await resolveAlbumGenre(album);
+          onSourceItem?.(formatItunesAlbum(album), index);
+          const genreName = await resolveAlbumGenre(album, signal);
           const sourceItem = formatItunesAlbum(album, genreName);
-          const [allItems, sameTitleItems] = await Promise.all([
+          const [similar, sameTitleResult] = await Promise.all([
             fetchSimilarAlbums(
               {
                 ...album,
                 collectionName: albumName,
                 artistName,
+                primaryGenreName: genreName,
                 spotifyToken,
               },
               formData.lengths,
+              signal,
             ),
             fetchSameTitleAlbums({
               ...album,
               collectionName: albumName,
               artistName,
+            }, signal).then((items) => ({ items, error: null })).catch((error) => {
+              if (error?.name === "AbortError") throw error;
+              console.warn("Could not load same-title albums:", error);
+              return { items: [], error };
             }),
           ]);
+          const allItems = similar.items;
+          const sameTitleItems = sameTitleResult.items;
           const items = allItems.slice(0, 30);
 
           return {
             similarGroup: {
               subgenreName: `Similar to ${albumName}`,
               heading: `Similar to ${albumName}`,
-              recommendationLabel: "Results say...",
+              recommendationLabel: similar.fallbackLabel || "Results say...",
+              sourceNote: [
+                similar.note,
+                sameTitleResult.error && "Same-title albums could not be loaded.",
+              ].filter(Boolean).join(" "),
               sourceItem,
               items,
               rawCount: items.length,

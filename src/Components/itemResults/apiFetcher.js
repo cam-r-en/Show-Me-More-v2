@@ -23,8 +23,8 @@ export {
 
 // Match each form field's suggestionType to the provider that knows its data.
 const suggestionProviders = {
-  album: (query) => fetchMusicSuggestions("album", query),
-  artist: (query) => fetchMusicSuggestions("artist", query),
+  album: (query, options) => fetchMusicSuggestions("album", query, options),
+  artist: (query, options) => fetchMusicSuggestions("artist", query, options),
   game: (query) => fetchGameSuggestions(query),
 };
 
@@ -35,7 +35,7 @@ export async function fetchSearchSuggestions(type, query, options = {}) {
   if (!provider) {
     throw new Error(`No suggestion provider configured for: ${type}`);
   }
-  return provider(query);
+  return provider(query, options);
 }
 
 export async function fetchResultsByCategory(searchData, options = {}) {

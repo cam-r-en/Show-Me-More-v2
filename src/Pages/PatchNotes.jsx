@@ -10,7 +10,12 @@ const patchNoteSections = [
     title: "Music Discovery",
     updates: [
       "All music cards include an external link to Genius for lyrics and other annotations.",
-      "'E' symbol included for any explicit songs."
+      "'E' symbol included for any explicit songs.",
+      "Fewer Apple Music (iTunes) errors: repeated requests are now shared, spaced out, and cancelled when you type a new search, with a short pause after Apple refuses a request.",
+      "Searched items stay visible if a provider fails partway through a search.",
+      "Every curated home-page album, including IGOR, now returns results for Show Similar Results.",
+      "When no related-artist albums are found, clearly labeled albums from the same genre or by the same artist are shown instead.",
+      "Same-title album lookups failing no longer discards the recommendations that did load.",
     ],
   },
   {
@@ -21,7 +26,10 @@ const patchNoteSections = [
   },
   {
     title: "Interface & Usability",
-    updates: [],
+    updates: [
+      "The results page now shows only the dedicated loading screen while searching, instead of a partial page with a \"Finding recommendations...\" message.",
+      "Opening a full card from inside another card on the home page now opens the correct item.",
+    ],
   },
 ];
 

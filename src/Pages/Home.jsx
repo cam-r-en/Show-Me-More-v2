@@ -1014,9 +1014,9 @@ function CategoryBlock({
         customImages={customImages}
         externalUrl={getHomeItemUrl(selectedItem, mainCategory, activeTab)}
         onClose={() => setSelectedItem(null)}
-        onNavigate={() => {
+        onNavigate={(targetItem) => {
           const searchState = getHomeSearchState(
-            selectedItem,
+            targetItem || selectedItem,
             mainCategory,
             activeTab,
           );
@@ -1065,7 +1065,8 @@ export default function Home() {
 
   useEffect(() => {
     let active = true;
-    fetchHomeMusicContent()
+    const controller = new AbortController();
+    fetchHomeMusicContent(controller.signal)
       .then((data) => {
         if (active) {
           setCategory((prev) => ({ ...prev, music: data }));
@@ -1073,18 +1074,21 @@ export default function Home() {
         }
       })
       .catch((error) => {
+        if (controller.signal.aborted) return;
         console.error("Could not load home music:", error);
         if (active)
           setHomeErrors((prev) => ({
             ...prev,
             music: { genres: error, artists: error, albums: error },
           }));
+        controller.abort();
       })
       .finally(() => {
         if (active) setHomeLoading((prev) => ({ ...prev, music: false }));
       });
     return () => {
       active = false;
+      controller.abort();
     };
   }, [homeRetryCount.music]);
 
@@ -1114,7 +1118,8 @@ export default function Home() {
 
   useEffect(() => {
     let active = true;
-    fetchFeaturedMusicContent()
+    const controller = new AbortController();
+    fetchFeaturedMusicContent(controller.signal)
       .then((content) => {
         if (active) {
           setFeaturedContent((prev) => ({ ...prev, music: content }));
@@ -1122,6 +1127,7 @@ export default function Home() {
         }
       })
       .catch((error) => {
+        if (controller.signal.aborted) return;
         console.error("Could not load featured music:", error);
         if (active) setFeaturedErrors((prev) => ({ ...prev, music: error }));
       })
@@ -1130,6 +1136,7 @@ export default function Home() {
       });
     return () => {
       active = false;
+      controller.abort();
     };
   }, [featuredRetryCount.music]);
 

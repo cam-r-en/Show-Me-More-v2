@@ -31,7 +31,7 @@ import {
   fetchVerifiedArtistDetails,
   fetchWikipediaArtistSummary,
   fetchWikipediaSummary,
-  lookupItunes,
+  lookupItunes as lookupItunesPage,
   searchItunes as searchItunesPage,
   searchSpotifyItem,
 } from "./music/mediaAPI.js";
@@ -53,15 +53,9 @@ const musicGenreDescriptions = {
     "Metal, or heavy metal, is a rock genre known for amplified distortion, heavy guitar riffs, forceful rhythms, and powerful vocals. Its many subgenres range from traditional heavy metal and thrash to doom and death metal.",
 };
 
-async function searchItunes(entity, term, attribute) {
-  const { items } = await searchItunesPage(entity, term, {
-    attribute,
-  });
-  return items;
-}
-
 function withLoggedFallback(promise, message, fallback) {
   return promise.catch((error) => {
+    if (error?.name === "AbortError") throw error;
     if (error?.name === "MusicBrainzRequestError" && error.retryable) {
       const optionalDetails = message
         .replace(/^Error fetching /, "")
@@ -237,6 +231,15 @@ export function useItemDetails(item, retryVersion = 0) {
     const pendingRequests = [];
     const bookController = new AbortController();
     const artistController = new AbortController();
+    const lookupItunes = (id, entity, options = {}) =>
+      lookupItunesPage(id, entity, { ...options, signal: artistController.signal });
+    const searchItunes = async (entity, term, attribute) => {
+      const { items } = await searchItunesPage(entity, term, {
+        attribute,
+        signal: artistController.signal,
+      });
+      return items;
+    };
     const updateExtraDetails = (details) => {
       if (!isMounted) return;
       setExtraDetails((previous) => ({
@@ -1009,7 +1012,7 @@ export function useItemDetails(item, retryVersion = 0) {
 
     Promise.allSettled(pendingRequests).then((results) => {
       results.forEach((result) => {
-        if (result.status === "rejected") {
+        if (result.status === "rejected" && result.reason?.name !== "AbortError") {
           console.error("Error loading full-card content:", result.reason);
         }
       });

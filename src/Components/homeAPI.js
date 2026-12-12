@@ -18,6 +18,7 @@ import {
   searchSpotifyItem,
 } from "./fullCard/music/mediaAPI.js";
 import { cachedPublicResponse } from "./catalogCache.js";
+import { fetchAppleCatalog } from "./fullCard/music/appleCatalog.js";
 
 const SPOTIFY_CLIENT_ID = import.meta.env.VITE_SPOTIFY_CLIENT_ID;
 const SPOTIFY_CLIENT_SECRET = import.meta.env.VITE_SPOTIFY_CLIENT_SECRET;
@@ -25,6 +26,18 @@ const FEATURED_ITEM_COUNT = 8;
 const FEATURED_CHART_SIZE = 25;
 const RECENT_RELEASE_DAYS = 90;
 const FEATURED_GAME_PAGE_SIZE = FEATURED_ITEM_COUNT * 3;
+export const HOME_MUSIC_ALBUMS = [
+  { artist: "Kendrick Lamar", album: "To Pimp a Butterfly" },
+  { artist: "Kanye West", album: "My Beautiful Dark Twisted Fantasy" },
+  { artist: "Radiohead", album: "OK Computer" },
+  { artist: "Frank Ocean", album: "Blonde" },
+  { artist: "Tyler, The Creator", album: "IGOR" },
+  { artist: "The Weeknd", album: "After Hours" },
+  { artist: "Marvin Gaye", album: "What's Going On" },
+  { artist: "Travis Scott", album: "ASTROWORLD" },
+  { artist: "Eminem", album: "The Marshall Mathers LP" },
+  { artist: "Michael Jackson", album: "Thriller" },
+];
 const FEATURED_EXCLUSIVE_GAME_PAGE_SIZE = 40;
 const FEATURED_EXCLUSIVE_GAME_MAX_PAGES = 4;
 const FEATURED_GAME_ESRB_RATINGS = new Set([
@@ -335,8 +348,10 @@ export async function resolveArtistImage(
     spotifyImageFallback = "",
     artistId = null,
     artistNameAmbiguous = false,
+    signal,
   } = {},
 ) {
+  if (signal?.aborted) throw new DOMException("Request cancelled.", "AbortError");
   if (!artistName) return FALLBACK_ARTIST_IMAGE;
 
   const canonicalName = artistNameAmbiguous
@@ -352,9 +367,11 @@ export async function resolveArtistImage(
       canonicalName,
       artistId,
       artistNameAmbiguous,
+      { signal },
     );
     if (deezerImage) return deezerImage;
   } catch (error) {
+    if (error?.name === "AbortError") throw error;
     console.warn(
       `Could not load the Deezer image for ${canonicalName}:`,
       error,
@@ -368,13 +385,15 @@ export async function resolveArtistImage(
     canonicalName,
     spotifyToken,
   );
+  if (signal?.aborted) throw new DOMException("Request cancelled.", "AbortError");
   if (spotifyArtist?.imageUrl) return spotifyArtist.imageUrl;
 
   if (!skipWikipedia) {
     try {
-      const wikiDetails = await fetchWikipediaArtistSummary(canonicalName);
+      const wikiDetails = await fetchWikipediaArtistSummary(canonicalName, { signal });
       if (wikiDetails.imageUrl) return wikiDetails.imageUrl;
     } catch (error) {
+      if (error?.name === "AbortError") throw error;
       console.warn(
         `Could not load the Wikipedia image for ${canonicalName}:`,
         error,
@@ -414,10 +433,10 @@ function createHomeItem(
 }
 
 // Featured music combines Apple charts with artist identity and artwork lookups.
-async function fetchAppleMusicChart(chartType) {
+async function fetchAppleMusicChart(chartType, signal) {
   const chartName = chartType === "songs" ? "topsongs" : "topalbums";
   const url = `https://itunes.apple.com/us/rss/${chartName}/limit=${FEATURED_CHART_SIZE}/json`;
-  const response = await cachedPublicResponse(url, () => fetch(url));
+  const response = await fetchAppleCatalog(url, signal);
   if (!response.ok) {
     throw new Error(`iTunes chart request failed: ${response.status}`);
   }
@@ -542,10 +561,10 @@ function getChartArtists(songEntries, albumEntries) {
     .slice(0, FEATURED_ITEM_COUNT);
 }
 
-export async function fetchFeaturedMusicContent() {
+export async function fetchFeaturedMusicContent(signal) {
   const [songEntries, albumEntries] = await Promise.all([
-    fetchAppleMusicChart("songs"),
-    fetchAppleMusicChart("albums"),
+    fetchAppleMusicChart("songs", signal),
+    fetchAppleMusicChart("albums", signal),
   ]);
   const songs = songEntries
     .filter((entry) => entry.id && entry.name && entry.artistName)
@@ -573,6 +592,7 @@ export async function fetchFeaturedMusicContent() {
     getChartArtists(songEntries, albumEntries).map(async (artist) => {
       const imageUrl = await resolveArtistImage(artist.name, null, {
         artistId: artist.artistId,
+        signal,
       });
       return createHomeItem(
         artist.id,
@@ -737,8 +757,9 @@ export async function fetchFeaturedGameContent(signal) {
 }
 
 // Build the music categories from iTunes, applying shared image fallbacks.
-export async function fetchHomeMusicContent() {
+export async function fetchHomeMusicContent(signal) {
   const spotifyToken = await getSpotifyAccessToken();
+  if (signal?.aborted) throw new DOMException("Request cancelled.", "AbortError");
 
   const chosenGenres = [
     "pop",
@@ -764,19 +785,6 @@ export async function fetchHomeMusicContent() {
     "Billie Eilish",
     "Michael Jackson",
   ];
-  const chosenAlbums = [
-    { artist: "Kendrick Lamar", album: "To Pimp a Butterfly" },
-    { artist: "Kanye West", album: "My Beautiful Dark Twisted Fantasy" },
-    { artist: "Radiohead", album: "OK Computer" },
-    { artist: "Frank Ocean", album: "Blonde" },
-    { artist: "Tyler, The Creator", album: "IGOR" },
-    { artist: "The Weeknd", album: "After Hours" },
-    { artist: "Marvin Gaye", album: "What's Going On" },
-    { artist: "Travis Scott", album: "ASTROWORLD" },
-    { artist: "Eminem", album: "The Marshall Mathers LP" },
-    { artist: "Michael Jackson", album: "Thriller" },
-  ];
-
   const [genresData, artistsData, albumsData] = await Promise.all([
     Promise.all(
       chosenGenres.map(async (genre) => {
@@ -797,6 +805,7 @@ export async function fetchHomeMusicContent() {
       chosenArtists.map(async (artistName) => {
         const { items } = await searchItunes("musicArtist", artistName, {
           limit: 50,
+          signal,
         });
         const artist =
           items.find(
@@ -806,6 +815,7 @@ export async function fetchHomeMusicContent() {
           ) || items[0];
         const resolvedImg = await resolveArtistImage(artistName, spotifyToken, {
           artistId: artist?.artistId,
+          signal,
         });
         const displayName = formatArtistDisplayName(
           artist?.artistName || artistName,
@@ -829,9 +839,10 @@ export async function fetchHomeMusicContent() {
       }),
     ),
     Promise.all(
-      chosenAlbums.map(async ({ artist, album }) => {
+      HOME_MUSIC_ALBUMS.map(async ({ artist, album }) => {
         const { items } = await searchItunes("album", `${album} ${artist}`, {
           limit: 50,
+          signal,
         });
         const exactMatches = items.filter(
           (item) =>
@@ -852,6 +863,7 @@ export async function fetchHomeMusicContent() {
           if (!artistRecord) {
             const artistResults = await searchItunes("musicArtist", artist, {
               limit: 10,
+              signal,
             });
             artistRecord = artistResults.find(
               (item) =>
@@ -863,7 +875,7 @@ export async function fetchHomeMusicContent() {
             const artistAlbums = await lookupItunes(
               artistRecord.artistId,
               "album",
-              { limit: 200 },
+              { limit: 200, signal },
             );
             albumData = artistAlbums.find(
               (item) =>
@@ -886,6 +898,7 @@ export async function fetchHomeMusicContent() {
           try {
             const artistResults = await searchItunes("musicArtist", artist, {
               limit: 50,
+              signal,
             });
             const artistRecord = artistResults.find(
               (item) =>
@@ -894,6 +907,7 @@ export async function fetchHomeMusicContent() {
             );
             artistGenre = artistRecord?.primaryGenreName || "";
           } catch (error) {
+            if (error?.name === "AbortError") throw error;
             console.warn(`Could not load the genre for ${artist}:`, error);
           }
         }
