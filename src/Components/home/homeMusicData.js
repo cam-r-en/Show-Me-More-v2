@@ -22,7 +22,7 @@ export const HOME_MUSIC_ARTISTS = [
   "Eminem",
   "Kanye West",
   "The Weeknd",
-  "Radiohead",
+  "Beyoncé",
   "Frank Ocean",
   "Tyler, The Creator",
   "Billie Eilish",
@@ -70,6 +70,8 @@ export const ARTIST_ALIASES = {
   jacquesbermonwebsterii: "Travis Scott",
   aubreygraham: "Drake",
   aubreydrakegraham: "Drake",
-  jayz: "JAY-Z",
+  jayz: "JAŸ-Z",
   youngjeezy: "Jeezy",
+  beyonce: "Beyoncé",
+  beyonceknowles: "Beyoncé"
 };

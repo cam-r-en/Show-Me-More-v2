@@ -17,9 +17,9 @@ export const customImages = {
 
 // Shared by artist cards and autocomplete when providers have no artwork.
 export const FALLBACK_ARTIST_IMAGE = publicAssetUrl(
-  "imgs/Default [Artists].png",
+  "imgs/Music/Default [Artists].png",
 );
-export const FALLBACK_ALBUM_IMAGE = publicAssetUrl("imgs/Default [Albums].png");
+export const FALLBACK_ALBUM_IMAGE = publicAssetUrl("imgs/Music/Default [Albums].png");
 export const FEATURED_ITEM_COUNT = 8;
 
 // Helper: Safely retrieve namespaced custom images
