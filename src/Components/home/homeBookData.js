@@ -7,23 +7,23 @@
 export const BOOK_CUSTOM_IMAGES = {
   "book-standard": {
     Fantasy: "imgs/Books/Standard Books/Genres - Fantasy [SB].png",
-    "Science fiction":
+    "Science Fiction":
       "imgs/Books/Standard Books/Genres - Science Fiction [SB].png",
     Mystery: "imgs/Books/Standard Books/Genres - Mystery [SB].png",
     Romance: "imgs/Books/Standard Books/Genres - Romance [SB].png",
     Horror: "imgs/Books/Standard Books/Genres - Horror [SB].png",
-    "Historical fiction":
+    "Historical Fiction":
       "imgs/Books/Standard Books/Genres - Historical Fiction [SB].png",
     Biography: "imgs/Books/Standard Books/Genres - Biography [SB].png",
     Thriller: "imgs/Books/Standard Books/Genres - Thriller [SB].png",
     Adventure: "imgs/Books/Standard Books/Genres - Adventure [SB].png",
-    "Literary fiction":
+    "Literary Fiction":
       "imgs/Books/Standard Books/Genres - Literary Fiction [SB].png",
   },
   "book-comics": {
     Superheroes: "imgs/Books/Comics & Graphic Novels/Genres - SH [C&GN].png",
     Fantasy: "imgs/Books/Comics & Graphic Novels/Genres - Fantasy [C&GN].png",
-    "Science fiction":
+    "Science Fiction":
       "imgs/Books/Comics & Graphic Novels/Genres - Science Fiction [C&GN].png",
     Horror: "imgs/Books/Comics & Graphic Novels/Genres - Horror [C&GN].png",
     Adventure:
@@ -32,7 +32,7 @@ export const BOOK_CUSTOM_IMAGES = {
     Humor: "imgs/Books/Comics & Graphic Novels/Genres - Humor [C&GN].png",
     Memoir: "imgs/Books/Comics & Graphic Novels/Genres - Memoir [C&GN].png",
     Crime: "imgs/Books/Comics & Graphic Novels/Genres - Crime [C&GN].png",
-    "Historical fiction":
+    "Historical Fiction":
       "imgs/Books/Comics & Graphic Novels/Genres - Historical History [C&GN].png",
   },
   "book-manga": {

@@ -95,7 +95,7 @@ function FeaturedBooksBlock() {
         aria-labelledby="featured-books-title"
       >
         <div className="featuredIntro">
-          <p className="categoryEyebrow">ON THE RADAR / CURRENT PICKS</p>
+          <p className="categoryEyebrow">SNEAK PEEKS</p>
           <h2 className="featuredTitle" id="featured-books-title">
             FEATURED BOOKS
           </h2>
@@ -776,7 +776,7 @@ function FeaturedCategoryBlock({
         aria-labelledby={`featured-${mainCategory}-title`}
       >
         <div className="featuredIntro">
-          <p className="categoryEyebrow">ON THE RADAR / CURRENT PICKS</p>
+          <p className="categoryEyebrow">SNEAK PEEKS</p>
           <h2 className="featuredTitle" id={`featured-${mainCategory}-title`}>
             FEATURED {mainCategory.toUpperCase()}
           </h2>

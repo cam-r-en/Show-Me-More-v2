@@ -21,7 +21,8 @@ const patchNoteSections = [
   {
     title: "Game Discovery",
     updates: [
-      "Game card images contain complete game covers."
+      "Game card images contain complete game covers.",
+      "Replaced GTA V and Fortnite with GTA VI and Left 4 Dead"
     ],
   },
   {

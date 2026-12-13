@@ -25,7 +25,7 @@ export const HOME_GAME_GENRES = [
 
 // IGDB slugs.
 export const HOME_GAMES = [
-  "grand-theft-auto-v",
+  "grand-theft-auto-vi",
   "call-of-duty",
   "the-last-of-us",
   "minecraft--1",
@@ -34,7 +34,7 @@ export const HOME_GAMES = [
   "resident-evil-4",
   "borderlands-2",
   "the-legend-of-zelda-breath-of-the-wild",
-  "fortnite",
+  "left-4-dead-2",
 ];
 
 // IGDB platform IDs and their display names must stay in the same order.
