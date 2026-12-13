@@ -2,6 +2,7 @@ import { BOOK_TYPES } from "../../books/bookOptions.js";
 import { createRequestQueue, fetchWithTimeout } from "../../requestQueue.js";
 import { cachedCatalogResponse, cachedPublicResponse } from "../../catalogCache.js";
 import { authorsWithImages } from "./authorImages.js";
+import { HOME_BOOK_AUTHORS, HOME_BOOK_SERIES_COVERS } from "../../home/homeBookData.js";
 import { fetchFeaturedManga, fetchMangaHomeImages, fetchMangaResults, fetchMoreMangaResults, fetchMangaSuggestions } from "./mangaResults.js";
 
 const PAGE_SIZE = 30;
@@ -158,10 +159,24 @@ export async function fetchBookHomeImages(bookType, field, names, { signal } = {
   if (bookType === "manga") return fetchMangaHomeImages(field, names, { signal });
   const results = await Promise.allSettled(names.map(async (name) => {
     if (field === "authors") {
+      const known = HOME_BOOK_AUTHORS[bookType]?.[name];
+      if (known) {
+        const [author] = await authorsWithImages([{
+          ...formatAuthor({
+            key: known.key,
+            name,
+            birth_date: known.birthDate,
+            work_count: known.workCount,
+          }, bookType),
+        }], { signal, limit: 1 });
+        if (author) return [name, author];
+      }
       const matches = await findBookAuthors(name, bookType, { signal, limit: 30 });
       const [author] = await bookAuthorsWithImages(matches, { signal, limit: 1 });
       return [name, author || null];
     }
+    const knownCover = field === "series" && HOME_BOOK_SERIES_COVERS[bookType]?.[name];
+    if (knownCover) return [name, `https://covers.openlibrary.org/b/id/${knownCover}-L.jpg`];
     const query = field === "genres"
       ? buildFilterQuery(bookType, [name])
       : `title:${quote(name)}`;
